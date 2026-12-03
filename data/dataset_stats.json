@@ -1,0 +1,24 @@
+{
+  "unique_source_notes": 62,
+  "train_samples": 132,
+  "valid_samples": 6,
+  "test_samples": 12,
+  "domains_distribution": {
+    "AI与工程": 12,
+    "产品与商业": 10,
+    "历史与哲学": 10,
+    "心理学与认知": 10,
+    "文学与艺术": 10,
+    "经济与社会": 10
+  },
+  "test_domains_distribution": {
+    "AI与工程": 2,
+    "产品与商业": 2,
+    "历史与哲学": 2,
+    "心理学与认知": 2,
+    "文学与艺术": 2,
+    "经济与社会": 2
+  },
+  "leakage_check": "PASS (0 overlapping notes across train/valid/test)",
+  "schema_validation": "PASS (100% Pydantic ReadingCard validated)"
+}

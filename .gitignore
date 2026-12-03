@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+.env
+*.log
+.hf_cache/
+adapters/*.tmp
+eval_results/*.tmp
+

@@ -1,0 +1,23 @@
+# MLX-LM LoRA fine-tuning configuration for LocalMind-SLM (Apple M4 16GB)
+model: "mlx-community/Qwen2.5-1.5B-Instruct-4bit"
+train: true
+fine_tune_type: "lora"
+data: "data"
+adapter_path: "adapters/localmind_lora"
+
+batch_size: 2
+iters: 120
+val_batches: 3
+learning_rate: 1.0e-4
+steps_per_report: 10
+steps_per_eval: 30
+save_every: 60
+max_seq_length: 1024
+num_layers: 8
+grad_checkpoint: true
+seed: 42
+
+lora_parameters:
+  rank: 8
+  dropout: 0.05
+  scale: 20.0
