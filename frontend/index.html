@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LocalMind-SLM · 端侧隐私知识与阅读整理工作室</title>
+  <style>
+    :root {
+      --bg: #f6f5f1;
+      --surface: #ffffff;
+      --surface-2: #f1efe9;
+      --border: #e6e3da;
+      --border-strong: #d5d0c4;
+      --text: #161614;
+      --text-muted: #6c6a62;
+      --accent: #1d4ed8;
+      --accent-hover: #1e40af;
+      --accent-soft: #eef4ff;
+      --green: #047857;
+      --green-soft: #ecfdf5;
+      --amber: #b45309;
+      --amber-soft: #fffbeb;
+      --red: #b91c1c;
+      --red-soft: #fef2f2;
+      --radius: 14px;
+      --shadow-sm: 0 1px 2px rgba(22, 22, 20, 0.04);
+      --shadow-md: 0 8px 24px rgba(22, 22, 20, 0.06);
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
+      --font-serif: "Songti SC", "Noto Serif SC", Georgia, serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+    }
+    [data-theme="dark"] {
+      --bg: #0f1115;
+      --surface: #161920;
+      --surface-2: #1e222b;
+      --border: #272c38;
+      --border-strong: #343b4a;
+      --text: #f3f4f6;
+      --text-muted: #9ca3af;
+      --accent: #60a5fa;
+      --accent-hover: #3b82f6;
+      --accent-soft: rgba(96, 165, 250, 0.12);
+      --green: #34d399;
+      --green-soft: rgba(52, 211, 153, 0.12);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.12);
+      --red: #f87171;
+      --red-soft: rgba(248, 113, 113, 0.12);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.62;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Top Bar */
+    header {
+      height: 60px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .brand-mark {
+      width: 30px; height: 30px; border-radius: 9px;
+      background: linear-gradient(135deg, #1d4ed8 0%, #0d9488 100%);
+      color: #fff; display: grid; place-items: center;
+      font-size: 12px; font-weight: 700; letter-spacing: 0.02em;
+      box-shadow: 0 2px 8px rgba(29, 78, 216, 0.25);
+    }
+    .brand-title { font-weight: 700; font-size: 15.5px; letter-spacing: -0.02em; }
+    .brand-sub { font-size: 12px; color: var(--text-muted); margin-left: 2px; }
+
+    .nav-tabs {
+      display: flex; gap: 4px; background: var(--surface-2);
+      padding: 4px; border-radius: 11px; border: 1px solid var(--border);
+    }
+    .nav-tab {
+      border: none; background: transparent; padding: 6px 14px;
+      border-radius: 8px; font-size: 13px; font-weight: 500;
+      color: var(--text-muted); cursor: pointer; transition: all 0.16s;
+    }
+    .nav-tab:hover { color: var(--text); }
+    .nav-tab.active {
+      background: var(--surface); color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .header-right { display: flex; align-items: center; gap: 10px; }
+    .privacy-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      font-size: 12px; font-weight: 500; color: var(--green);
+      background: var(--green-soft); border: 1px solid color-mix(in srgb, var(--green) 25%, transparent);
+      padding: 5px 11px; border-radius: 999px;
+    }
+    .pulse-dot {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--green);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 20%, transparent);
+    }
+    .icon-btn {
+      width: 34px; height: 34px; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--text); cursor: pointer; display: grid; place-items: center;
+      font-size: 14px; transition: all 0.15s;
+    }
+    .icon-btn:hover { background: var(--surface-2); }
+
+    main { flex: 1; overflow: hidden; display: flex; }
+    .view { display: none; width: 100%; height: 100%; }
+    .view.active { display: flex; }
+
+    /* Shared UI */
+    .btn {
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      padding: 7px 13px; border-radius: 9px; font-size: 12.5px; font-weight: 500;
+      cursor: pointer; transition: all 0.15s; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
+    .btn-primary {
+      background: var(--accent); color: #fff; border-color: var(--accent);
+      box-shadow: 0 1px 3px rgba(29, 78, 216, 0.25);
+    }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-sm { padding: 4px 10px; font-size: 12px; }
+    .mono { font-family: var(--font-mono); font-size: 12px; }
+    .chip {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      background: var(--surface-2); color: var(--text-muted); font-weight: 500;
+    }
+    .badge-ok { background: var(--green-soft); color: var(--green); padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+    .badge-warn { background: var(--amber-soft); color: var(--amber); padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+    .badge-err { background: var(--red-soft); color: var(--red); padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+
+    /* View 1: Studio Workspace */
+    .sidebar {
+      width: 280px; background: var(--surface); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; flex-shrink: 0;
+    }
+    .sidebar-top { padding: 14px 14px 10px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+    .sidebar-row { display: flex; align-items: center; justify-content: space-between; }
+    .sidebar-row h2 { font-size: 12px; font-weight: 600; color: var(--text-muted); letter-spacing: 0.05em; text-transform: uppercase; }
+    .search-box {
+      width: 100%; border: 1px solid var(--border); background: var(--surface-2);
+      border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--text); outline: none;
+    }
+    .search-box:focus { border-color: var(--accent); background: var(--surface); }
+    .drop-zone {
+      margin: 10px 12px 0; padding: 9px 10px; border: 1px dashed var(--border-strong);
+      border-radius: 9px; text-align: center; font-size: 11.5px; color: var(--text-muted);
+      cursor: pointer; transition: all 0.15s;
+    }
+    .drop-zone:hover, .drop-zone.dragover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+    .note-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 5px; }
+    .note-item {
+      padding: 10px 12px; border-radius: 10px; border: 1px solid transparent;
+      cursor: pointer; transition: all 0.14s;
+    }
+    .note-item:hover { background: var(--surface-2); }
+    .note-item.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+    .note-item-title { font-size: 13.5px; font-weight: 600; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .note-item-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); }
+
+    .editor-pane {
+      flex: 1; display: flex; flex-direction: column; padding: 22px 28px;
+      overflow-y: auto; gap: 14px; min-width: 0;
+    }
+    .editor-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .title-input {
+      flex: 1; min-width: 200px; font-size: 21px; font-weight: 700;
+      letter-spacing: -0.02em; border: none; background: transparent; color: var(--text); outline: none;
+    }
+    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .mode-switch {
+      display: inline-flex; background: var(--surface-2); padding: 3px;
+      border-radius: 9px; border: 1px solid var(--border);
+    }
+    .mode-btn {
+      border: none; background: transparent; padding: 5px 10px; font-size: 12px;
+      border-radius: 6px; cursor: pointer; color: var(--text-muted); font-weight: 500;
+    }
+    .mode-btn.active { background: var(--surface); color: var(--accent); box-shadow: var(--shadow-sm); }
+
+    textarea.note-editor {
+      width: 100%; flex: 1; min-height: 280px; resize: none;
+      border: 1px solid var(--border); border-radius: var(--radius);
+      background: var(--surface); padding: 20px 22px;
+      font-size: 15px; line-height: 1.82; color: var(--text);
+      outline: none; box-shadow: var(--shadow-sm); font-family: inherit;
+    }
+    textarea.note-editor:focus { border-color: var(--accent); }
+    .status-line { font-size: 12px; color: var(--text-muted); display: flex; justify-content: space-between; }
+
+    .card-pane {
+      width: 440px; background: var(--surface); border-left: 1px solid var(--border);
+      padding: 20px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px;
+      flex-shrink: 0;
+    }
+    .pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .pane-head h3 { font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
+
+    .kcard {
+      border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 18px; background: var(--bg); display: flex; flex-direction: column; gap: 13px;
+    }
+    .kcard-title { font-size: 16.5px; font-weight: 700; line-height: 1.38; }
+    .kcard-summary {
+      font-size: 13.5px; background: var(--accent-soft); padding: 11px 13px;
+      border-radius: 10px; border-left: 3px solid var(--accent);
+    }
+    .kcard-label { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px; }
+    .kcard ul { padding-left: 18px; font-size: 13.5px; display: flex; flex-direction: column; gap: 5px; }
+    .quote-box {
+      font-family: var(--font-serif); font-size: 13.5px; color: var(--text-muted);
+      border-left: 2px solid var(--border-strong); padding-left: 11px; margin-bottom: 6px;
+    }
+    .faith-bar {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+      padding: 8px 11px; border-radius: 9px; background: var(--surface); border: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .arena-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    .arena-box {
+      border: 1px solid var(--border); border-radius: 12px; padding: 14px; background: var(--bg);
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .arena-head { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; font-weight: 600; }
+    .raw-pre {
+      font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; max-height: 160px; overflow: auto; white-space: pre-wrap; word-break: break-all;
+    }
+
+    .related-card {
+      border: 1px solid var(--border); border-radius: 11px; padding: 11px 13px;
+      cursor: pointer; transition: all 0.15s; background: var(--bg);
+    }
+    .related-card:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .related-title { font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+    .related-snip { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+
+    /* View 2: Knowledge Star Map */
+    .graph-layout { width: 100%; height: 100%; display: flex; flex-direction: column; padding: 20px 26px; gap: 14px; }
+    .graph-stage {
+      flex: 1; background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); box-shadow: var(--shadow-sm); position: relative; overflow: hidden;
+    }
+    .graph-legend {
+      position: absolute; bottom: 16px; left: 16px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px;
+      display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; box-shadow: var(--shadow-sm);
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+    .legend-dot { width: 9px; height: 9px; border-radius: 50%; }
+
+    /* View 3: Streaming RAG Chat */
+    .chat-layout {
+      max-width: 880px; width: 100%; margin: 0 auto; padding: 22px 24px;
+      display: flex; flex-direction: column; gap: 14px; height: 100%;
+    }
+    .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 4px; }
+    .msg { padding: 14px 17px; border-radius: var(--radius); max-width: 86%; font-size: 14.5px; line-height: 1.72; white-space: pre-wrap; }
+    .msg-user { align-self: flex-end; background: var(--accent); color: #fff; }
+    .msg-bot { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm); }
+    .citations { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .cite-pill {
+      font-size: 11.5px; background: var(--surface-2); color: var(--text);
+      padding: 3px 9px; border-radius: 7px; cursor: pointer; border: 1px solid var(--border);
+    }
+    .cite-pill:hover { border-color: var(--accent); color: var(--accent); }
+    .chat-input-bar {
+      display: flex; gap: 10px; background: var(--surface); padding: 10px 12px;
+      border-radius: var(--radius); border: 1px solid var(--border); box-shadow: var(--shadow-md);
+    }
+    .chat-input-bar input { flex: 1; border: none; outline: none; font-size: 14.5px; padding: 6px; background: transparent; color: var(--text); }
+
+    /* View 4: Eval & Case Diff */
+    .eval-layout {
+      width: 100%; max-width: 1140px; margin: 0 auto; padding: 22px 28px;
+      overflow-y: auto; display: flex; flex-direction: column; gap: 18px;
+    }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+    .kpi-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow-sm);
+    }
+    .kpi-label { font-size: 12px; color: var(--text-muted); font-weight: 500; }
+    .kpi-val { font-size: 28px; font-weight: 700; margin: 6px 0 4px; letter-spacing: -0.03em; }
+    .kpi-sub { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
+    .delta-pos { color: var(--green); font-weight: 600; }
+    .panel {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px 22px; box-shadow: var(--shadow-sm);
+    }
+    .panel h3 { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    th { color: var(--text-muted); font-weight: 600; font-size: 12px; }
+    tr.clickable-row { cursor: pointer; transition: background 0.12s; }
+    tr.clickable-row:hover { background: var(--surface-2); }
+    .diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; }
+    .empty-state { text-align: center; padding: 36px 20px; color: var(--text-muted); font-size: 13.5px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-mark">LM</div>
+      <div>
+        <span class="brand-title">LocalMind-SLM</span>
+        <span class="brand-sub">v2.0 · 端侧隐私知识工作室</span>
+      </div>
+    </div>
+    <nav class="nav-tabs">
+      <button class="nav-tab active" data-view="vault">知识库与抽取</button>
+      <button class="nav-tab" data-view="graph">知识星图</button>
+      <button class="nav-tab" data-view="chat">流式离线问答</button>
+      <button class="nav-tab" data-view="eval">Eval 与 Diff 看板</button>
+    </nav>
+    <div class="header-right">
+      <div class="privacy-pill">
+        <span class="pulse-dot"></span>
+        <span>离线运行 · 本地存储</span>
+      </div>
+      <button class="icon-btn" id="btn-theme" title="切换明/暗主题">◐</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- View 1: Vault + Extraction + Arena -->
+    <section class="view active" id="view-vault">
+      <aside class="sidebar">
+        <div class="sidebar-top">
+          <div class="sidebar-row">
+            <h2>本地 Markdown (<span id="note-count">0</span>)</h2>
+            <button class="btn btn-sm" id="btn-new-note">+ 新建</button>
+          </div>
+          <input class="search-box" id="note-search" placeholder="筛选标题、领域或标签 (⌘K)..." />
+        </div>
+        <div class="drop-zone" id="drop-zone">
+          拖拽 `.md` / `.txt` 到此导入，或点击选择文件
+          <input type="file" id="file-input" accept=".md,.txt" style="display:none;" />
+        </div>
+        <div class="note-list" id="note-list"></div>
+      </aside>
+
+      <div class="editor-pane">
+        <div class="editor-topbar">
+          <input class="title-input" id="note-title" placeholder="输入笔记标题..." />
+          <div class="controls">
+            <div class="mode-switch">
+              <button class="mode-btn active" data-mode="finetuned">LoRA 微调版</button>
+              <button class="mode-btn" data-mode="base">原始基座</button>
+              <button class="mode-btn" data-mode="arena">同屏对比</button>
+            </div>
+            <button class="btn" id="btn-save-note">保存 MD</button>
+            <button class="btn btn-primary" id="btn-extract">提炼卡片 (⌘↵)</button>
+          </div>
+        </div>
+        <textarea class="note-editor" id="note-content" placeholder="粘贴或输入读书摘录、文章段落或随记（纯文本 Markdown 保存在本地 vault/ 目录，兼容 Obsidian）..."></textarea>
+        <div class="status-line">
+          <span id="editor-status">就绪 · vault/ 扁平 Markdown 存储</span>
+          <span id="char-count">0 字</span>
+        </div>
+      </div>
+
+      <aside class="card-pane">
+        <div class="pane-head">
+          <h3 id="card-pane-title">结构化知识卡片</h3>
+          <span class="mono" style="color:var(--text-muted);" id="extract-meta"></span>
+        </div>
+        <div id="card-container">
+          <div class="empty-state">选择左侧笔记或输入正文，点击「提炼卡片」生成结构化摘要；切换「同屏对比」可并排查看基座与 LoRA 输出。</div>
+        </div>
+
+        <div class="pane-head" style="margin-top:4px;">
+          <h3>自动唤醒关联旧笔记</h3>
+          <span class="chip">BM25 + 语义融合</span>
+        </div>
+        <div id="related-container" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="empty-state" style="padding:16px;">暂无关联推荐</div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- View 2: Interactive Knowledge Graph -->
+    <section class="view" id="view-graph">
+      <div class="graph-layout">
+        <div class="pane-head">
+          <div>
+            <h3 style="font-size:16px;">本地知识星图（Knowledge Constellation）</h3>
+            <div style="font-size:12.5px;color:var(--text-muted);">基于本地混合检索引擎与共享标签实时计算笔记语义关联；悬停高亮邻居，点击节点直接跳转阅读</div>
+          </div>
+          <button class="btn btn-sm" id="btn-refresh-graph">刷新图谱</button>
+        </div>
+        <div class="graph-stage" id="graph-stage">
+          <svg id="graph-svg" width="100%" height="100%"></svg>
+          <div class="graph-legend" id="graph-legend"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- View 3: Streaming Offline RAG -->
+    <section class="view" id="view-chat">
+      <div class="chat-layout">
+        <div class="panel" style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <div style="font-weight:600;font-size:14.5px;">流式离线隐私问答（SSE Streaming + 文件级引用溯源）</div>
+            <div style="font-size:12.5px;color:var(--text-muted);">本地混合检索召回相关 Markdown 片段，Apple MLX 实时逐字流式输出并统计 TTFT 首字延迟</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm quick-q">为什么端侧小模型能改变 To C AI 的毛利结构？</button>
+            <button class="btn btn-sm quick-q">卡尔维诺和黄仁宇的笔记分别讲了什么启发？</button>
+          </div>
+        </div>
+        <div class="chat-messages" id="chat-messages">
+          <div class="msg msg-bot">你好，我是 LocalMind-SLM 离线流式问答助手。所有检索与推理均在你的 Mac 本机完成，回答会自动附带可点击的本地 Markdown 来源引用。</div>
+        </div>
+        <div class="chat-input-bar">
+          <input id="chat-input" placeholder="向你的本地知识库提问..." />
+          <button class="btn btn-primary" id="btn-send-chat">流式提问</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- View 4: Eval & Case Diff Inspector -->
+    <section class="view" id="view-eval">
+      <div class="eval-layout" id="eval-content">
+        <div class="empty-state">正在加载实测 Eval 报告与 DPO 飞轮数据...</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const DOMAIN_COLORS = {
+      "AI与工程": "#2563eb",
+      "产品与商业": "#0d9488",
+      "文学与艺术": "#db2777",
+      "心理学与认知": "#7c3aed",
+      "经济与社会": "#d97706",
+      "历史与哲学": "#059669",
+      "未分类": "#6b7280",
+    };
+
+    const state = {
+      notes: [],
+      filter: "",
+      currentFilename: null,
+      mode: "finetuned",
+      evalCache: null,
+      selectedCaseIdx: 0,
+    };
+
+    // Theme toggle
+    const savedTheme = localStorage.getItem("lm_theme") || "light";
+    document.documentElement.setAttribute("data-theme", savedTheme);
+    document.getElementById("btn-theme").addEventListener("click", () => {
+      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      localStorage.setItem("lm_theme", next);
+    });
+
+    // Tabs
+    function switchView(name) {
+      document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.view === name));
+      document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + name));
+      if (name === "eval") loadEval();
+      if (name === "graph") loadGraph();
+    }
+    document.querySelectorAll(".nav-tab").forEach(btn => btn.addEventListener("click", () => switchView(btn.dataset.view)));
+
+    // Mode switch
+    document.querySelectorAll(".mode-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.mode = btn.dataset.mode;
+        document.getElementById("card-pane-title").textContent =
+          state.mode === "arena" ? "Base vs. LoRA 同屏对比" : "结构化知识卡片";
+      });
+    });
+
+    // Keyboard shortcuts
+    document.addEventListener("keydown", e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        switchView("vault");
+        document.getElementById("note-search").focus();
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        if (document.getElementById("view-vault").classList.contains("active")) {
+          e.preventDefault();
+          document.getElementById("btn-extract").click();
+        }
+      }
+    });
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+    }
+
+    function updateCharCount() {
+      const len = document.getElementById("note-content").value.trim().length;
+      document.getElementById("char-count").textContent = `${len} 字`;
+    }
+    document.getElementById("note-content").addEventListener("input", updateCharCount);
+    document.getElementById("note-search").addEventListener("input", e => {
+      state.filter = e.target.value.trim().toLowerCase();
+      renderNoteList();
+    });
+
+    // Drag-and-drop import
+    const dz = document.getElementById("drop-zone");
+    const fi = document.getElementById("file-input");
+    dz.addEventListener("click", () => fi.click());
+    dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("dragover"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+    dz.addEventListener("drop", async e => {
+      e.preventDefault();
+      dz.classList.remove("dragover");
+      if (e.dataTransfer.files.length) await uploadFile(e.dataTransfer.files[0]);
+    });
+    fi.addEventListener("change", async () => {
+      if (fi.files.length) { await uploadFile(fi.files[0]); fi.value = ""; }
+    });
+    async function uploadFile(file) {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      if (!res.ok) return alert("导入失败，请确认文件为 .md 或 .txt");
+      const data = await res.json();
+      await loadNotes(data.note.filename);
+    }
+
+    async function loadNotes(selectFilename = null) {
+      const res = await fetch("/api/notes");
+      const data = await res.json();
+      state.notes = data.notes || [];
+      document.getElementById("note-count").textContent = state.notes.length;
+      renderNoteList();
+      if (selectFilename) selectNote(selectFilename);
+      else if (!state.currentFilename && state.notes.length) selectNote(state.notes[0].filename);
+    }
+
+    function renderNoteList() {
+      const el = document.getElementById("note-list");
+      const list = state.notes.filter(n => {
+        if (!state.filter) return true;
+        return (n.title + " " + n.domain + " " + (n.tags || []).join(" ")).toLowerCase().includes(state.filter);
+      });
+      if (!list.length) {
+        el.innerHTML = `<div class="empty-state">没有匹配的本地笔记</div>`;
+        return;
+      }
+      el.innerHTML = list.map(n => `
+        <div class="note-item ${n.filename === state.currentFilename ? "active" : ""}" data-fn="${esc(n.filename)}">
+          <div class="note-item-title">${esc(n.title)}</div>
+          <div class="note-item-meta">
+            <span class="chip" style="color:${DOMAIN_COLORS[n.domain] || 'var(--text-muted)'}">${esc(n.domain)}</span>
+            <span>${n.card ? "✓ 卡片" : "待整理"}</span>
+          </div>
+        </div>
+      `).join("");
+      el.querySelectorAll(".note-item").forEach(item => item.addEventListener("click", () => selectNote(item.dataset.fn)));
+    }
+
+    async function selectNote(filename) {
+      const note = state.notes.find(n => n.filename === filename);
+      if (!note) return;
+      state.currentFilename = filename;
+      document.getElementById("note-title").value = note.title;
+      document.getElementById("note-content").value = note.content;
+      updateCharCount();
+      document.getElementById("editor-status").textContent = `vault/${note.filename} · 更新于 ${note.updated_at}`;
+      renderNoteList();
+      if (note.card) renderCard(note.card, null, null);
+      else {
+        document.getElementById("card-container").innerHTML = `<div class="empty-state">尚未生成知识卡片，点击「提炼卡片 (⌘↵)」进行整理。</div>`;
+        document.getElementById("extract-meta").textContent = "";
+      }
+      const relRes = await fetch("/api/related/" + encodeURIComponent(filename));
+      const relData = await relRes.json();
+      renderRelated(relData.related || []);
+    }
+
+    function renderCard(card, meta, faithfulness) {
+      const metaEl = document.getElementById("extract-meta");
+      if (meta) {
+        const b = meta.strict_json_valid ? `<span class="badge-ok">Strict JSON ✓</span>` : `<span class="badge-warn">容错修复</span>`;
+        metaEl.innerHTML = `${b} ${meta.latency_sec}s · ${meta.tokens_per_sec} tok/s`;
+      } else {
+        metaEl.textContent = "已存 Frontmatter";
+      }
+      const faithHtml = faithfulness ? `
+        <div class="faith-bar">
+          <span>忠实度核验 (Faithfulness)</span>
+          <span>
+            <span class="${faithfulness.grade === 'A' ? 'badge-ok' : faithfulness.grade === 'B' ? 'badge-warn' : 'badge-err'}">Grade ${faithfulness.grade}</span>
+            <span class="mono" style="margin-left:6px;">引用命中 ${(faithfulness.quote_grounding_rate * 100).toFixed(0)}%</span>
+          </span>
+        </div>` : "";
+      document.getElementById("card-container").innerHTML = `
+        <div class="kcard">
+          ${faithHtml}
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+            <div class="kcard-title">${esc(card.title)}</div>
+            <span class="chip">${esc(card.domain)}</span>
+          </div>
+          <div class="kcard-summary">${esc(card.summary)}</div>
+          <div>
+            <div class="kcard-label">核心论点</div>
+            <ul>${(card.core_arguments || []).map(a => `<li>${esc(a)}</li>`).join("")}</ul>
+          </div>
+          <div>
+            <div class="kcard-label">原文关键句</div>
+            ${(card.key_quotes || []).map(q => `<div class="quote-box">“${esc(q)}”</div>`).join("")}
+          </div>
+          <div>
+            <div class="kcard-label">延伸行动建议</div>
+            <ul>${(card.action_items || []).map(a => `<li>${esc(a)}</li>`).join("")}</ul>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            ${(card.tags || []).map(t => `<span class="chip">#${esc(t)}</span>`).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderArena(data) {
+      document.getElementById("extract-meta").textContent = "同屏实测完成";
+      const renderSide = (title, r) => `
+        <div class="arena-box">
+          <div class="arena-head">
+            <span>${title}</span>
+            <span class="mono">${r.latency_sec}s · ${r.tokens_per_sec} tok/s</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${r.strict_json_valid ? '<span class="badge-ok">Strict JSON ✓</span>' : '<span class="badge-err">Strict JSON ✗</span>'}
+            <span class="chip">领域: ${esc(r.card.domain)}</span>
+            <span class="chip">忠实度: Grade ${r.faithfulness.grade} (${(r.faithfulness.quote_grounding_rate*100).toFixed(0)}%)</span>
+          </div>
+          <div style="font-size:13px;font-weight:600;">${esc(r.card.title)}</div>
+          <div style="font-size:12.5px;color:var(--text-muted);">${esc(r.card.summary)}</div>
+          <div class="raw-pre">${esc(r.raw_output)}</div>
+        </div>
+      `;
+      document.getElementById("card-container").innerHTML = `
+        <div class="arena-grid">
+          ${renderSide("LocalMind-SLM (LoRA 微调版)", data.finetuned)}
+          ${renderSide("原始基座 (Untuned Base)", data.base)}
+        </div>
+      `;
+    }
+
+    function renderRelated(items) {
+      const el = document.getElementById("related-container");
+      if (!items.length) { el.innerHTML = `<div class="empty-state" style="padding:14px;">暂无关联旧笔记</div>`; return; }
+      el.innerHTML = items.map(r => `
+        <div class="related-card" data-fn="${esc(r.filename)}">
+          <div class="related-title"><span>${esc(r.title)}</span><span class="mono" style="color:var(--accent);">${(r.score*100).toFixed(0)}%</span></div>
+          <div class="related-snip">${esc(r.snippet)}</div>
+        </div>
+      `).join("");
+      el.querySelectorAll(".related-card").forEach(c => c.addEventListener("click", () => selectNote(c.dataset.fn)));
+    }
+
+    document.getElementById("btn-new-note").addEventListener("click", () => {
+      state.currentFilename = null;
+      document.getElementById("note-title").value = "";
+      document.getElementById("note-content").value = "";
+      updateCharCount();
+      document.getElementById("editor-status").textContent = "新建本地 Markdown 笔记";
+      renderNoteList();
+    });
+
+    document.getElementById("btn-save-note").addEventListener("click", async () => {
+      const title = document.getElementById("note-title").value.trim() || "未命名笔记";
+      const content = document.getElementById("note-content").value.trim();
+      if (!content) return alert("请先输入笔记内容");
+      const res = await fetch("/api/notes", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({title, content}),
+      });
+      const data = await res.json();
+      await loadNotes(data.note.filename);
+    });
+
+    document.getElementById("btn-extract").addEventListener("click", async () => {
+      const content = document.getElementById("note-content").value.trim();
+      if (content.length < 10) return alert("请至少输入 10 个字的阅读笔记内容");
+      const btn = document.getElementById("btn-extract");
+      btn.disabled = true;
+      btn.textContent = state.mode === "arena" ? "对比推理中..." : "推理中...";
+      try {
+        if (state.mode === "arena") {
+          const res = await fetch("/api/compare", {
+            method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({text: content}),
+          });
+          renderArena(await res.json());
+        } else {
+          const res = await fetch("/api/extract", {
+            method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({text: content, mode: state.mode, save_to_filename: state.currentFilename}),
+          });
+          const data = await res.json();
+          renderCard(data.card, data, data.faithfulness);
+          renderRelated(data.related_notes || []);
+          if (state.currentFilename) await loadNotes(state.currentFilename);
+        }
+      } catch (e) {
+        alert("推理失败：" + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "提炼卡片 (⌘↵)";
+      }
+    });
+
+    // Knowledge Graph (Interactive SVG Constellation)
+    async function loadGraph() {
+      const res = await fetch("/api/graph");
+      const {nodes, edges} = await res.json();
+      const svg = document.getElementById("graph-svg");
+      const rect = svg.getBoundingClientRect();
+      const W = Math.max(rect.width, 720), H = Math.max(rect.height, 460);
+      const cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.34;
+
+      const pos = {};
+      nodes.forEach((n, i) => {
+        const angle = (2 * Math.PI * i) / Math.max(nodes.length, 1) - Math.PI / 2;
+        pos[n.id] = { x: cx + R * Math.cos(angle), y: cy + R * Math.sin(angle) };
+      });
+
+      const edgeHtml = edges.map(e => {
+        const a = pos[e.source], b = pos[e.target];
+        if (!a || !b) return "";
+        const opacity = Math.min(0.85, 0.2 + e.weight * 2.5);
+        return `<line class="g-edge" data-a="${esc(e.source)}" data-b="${esc(e.target)}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="var(--border-strong)" stroke-width="${1 + e.weight * 4}" stroke-opacity="${opacity}" />`;
+      }).join("");
+
+      const nodeHtml = nodes.map(n => {
+        const p = pos[n.id];
+        const col = DOMAIN_COLORS[n.domain] || "#6b7280";
+        return `
+          <g class="g-node" data-id="${esc(n.id)}" style="cursor:pointer;">
+            <circle cx="${p.x}" cy="${p.y}" r="18" fill="${col}" fill-opacity="0.16" />
+            <circle cx="${p.x}" cy="${p.y}" r="8" fill="${col}" stroke="var(--surface)" stroke-width="2" />
+            <text x="${p.x}" y="${p.y + 30}" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">${esc(n.title.slice(0, 14))}</text>
+            <text x="${p.x}" y="${p.y + 45}" text-anchor="middle" fill="var(--text-muted)" font-size="10.5">${esc(n.domain)}</text>
+          </g>
+        `;
+      }).join("");
+
+      svg.innerHTML = edgeHtml + nodeHtml;
+      svg.querySelectorAll(".g-node").forEach(g => {
+        g.addEventListener("mouseenter", () => {
+          const id = g.dataset.id;
+          svg.querySelectorAll(".g-edge").forEach(l => {
+            const hit = l.dataset.a === id || l.dataset.b === id;
+            l.setAttribute("stroke", hit ? "var(--accent)" : "var(--border-strong)");
+            l.setAttribute("stroke-opacity", hit ? "0.95" : "0.12");
+          });
+        });
+        g.addEventListener("mouseleave", () => {
+          svg.querySelectorAll(".g-edge").forEach(l => {
+            l.setAttribute("stroke", "var(--border-strong)");
+            l.setAttribute("stroke-opacity", "0.45");
+          });
+        });
+        g.addEventListener("click", () => {
+          switchView("vault");
+          selectNote(g.dataset.id);
+        });
+      });
+
+      const domains = [...new Set(nodes.map(n => n.domain))];
+      document.getElementById("graph-legend").innerHTML = domains.map(d =>
+        `<span class="legend-item"><span class="legend-dot" style="background:${DOMAIN_COLORS[d] || '#6b7280'}"></span>${esc(d)}</span>`
+      ).join("");
+    }
+    document.getElementById("btn-refresh-graph").addEventListener("click", loadGraph);
+
+    // Streaming SSE RAG Chat
+    async function sendChat(question) {
+      const q = question.trim();
+      if (!q) return;
+      const box = document.getElementById("chat-messages");
+      box.innerHTML += `<div class="msg msg-user">${esc(q)}</div>`;
+      const botEl = document.createElement("div");
+      botEl.className = "msg msg-bot";
+      botEl.innerHTML = `<div class="ans-text">检索本地 Markdown 中...</div><div class="citations" style="display:none;"></div>`;
+      box.appendChild(botEl);
+      box.scrollTop = box.scrollHeight;
+
+      const ansEl = botEl.querySelector(".ans-text");
+      const citeEl = botEl.querySelector(".citations");
+      let fullText = "";
+
+      try {
+        const res = await fetch("/api/chat/stream", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({question: q, top_k: 3}),
+        });
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+
+        while (true) {
+          const {done, value} = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, {stream: true});
+          const frames = buf.split("\n\n");
+          buf = frames.pop();
+
+          for (const frame of frames) {
+            const lines = frame.split("\n");
+            let ev = "message", dataStr = "";
+            for (const l of lines) {
+              if (l.startsWith("event:")) ev = l.slice(6).trim();
+              if (l.startsWith("data:")) dataStr += l.slice(5).trim();
+            }
+            if (!dataStr) continue;
+            const payload = JSON.parse(dataStr);
+            if (ev === "citations") {
+              if (payload.citations && payload.citations.length) {
+                citeEl.style.display = "flex";
+                citeEl.innerHTML = payload.citations.map(c =>
+                  `<span class="cite-pill" data-fn="${esc(c.filename)}">${esc(c.filename)} (${(c.score*100).toFixed(0)}%)</span>`
+                ).join("");
+                citeEl.querySelectorAll(".cite-pill").forEach(p => p.addEventListener("click", () => {
+                  switchView("vault");
+                  selectNote(p.dataset.fn);
+                }));
+              }
+              ansEl.textContent = "";
+            } else if (ev === "token") {
+              fullText += payload.text;
+              ansEl.textContent = fullText;
+              box.scrollTop = box.scrollHeight;
+            } else if (ev === "done") {
+              citeEl.style.display = "flex";
+              citeEl.innerHTML += `<span class="mono" style="margin-left:auto;color:var(--text-muted);">TTFT ${payload.ttft_sec}s · 总计 ${payload.latency_sec}s · ${payload.tokens_per_sec} tok/s</span>`;
+            }
+          }
+        }
+      } catch (e) {
+        ansEl.textContent = "流式推理出错：" + e.message;
+      }
+    }
+
+    document.getElementById("btn-send-chat").addEventListener("click", () => {
+      const inp = document.getElementById("chat-input");
+      sendChat(inp.value); inp.value = "";
+    });
+    document.getElementById("chat-input").addEventListener("keydown", e => {
+      if (e.key === "Enter") { sendChat(e.target.value); e.target.value = ""; }
+    });
+    document.querySelectorAll(".quick-q").forEach(b => b.addEventListener("click", () => sendChat(b.textContent)));
+
+    // Eval & Case Diff Inspector
+    async function loadEval() {
+      const el = document.getElementById("eval-content");
+      const res = await fetch("/api/eval");
+      const data = await res.json();
+      state.evalCache = data;
+      const {report, dataset_stats, dpo_pairs} = data;
+      if (!report) {
+        el.innerHTML = `<div class="panel empty-state">尚未生成评测报告，请运行 <span class="mono">python training/eval_benchmark.py</span>。</div>`;
+        return;
+      }
+      const pct = v => (v * 100).toFixed(1) + "%";
+      const dpp = v => (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + " pp";
+      el.innerHTML = `
+        <div class="panel" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+          <div>
+            <div style="font-size:17px;font-weight:700;">端侧小模型实测 Eval 报告 · 严格零后处理评分</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">
+              基座 <span class="mono">${esc(report.base_model)}</span> · ${esc(report.hardware)} · 独立未见测试集 ${report.test_set_size} 条
+            </div>
+          </div>
+          <span class="badge-ok">实测于 ${esc(report.generated_at)}</span>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">严格 JSON 合法率 (Raw JSON)</div>
+            <div class="kpi-val">${pct(report.finetuned.raw_json_valid_rate)}</div>
+            <div class="kpi-sub">基座 ${pct(report.base.raw_json_valid_rate)} <span class="delta-pos">${dpp(report.delta.raw_json_valid_rate)}</span></div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Pydantic Schema 合规率</div>
+            <div class="kpi-val">${pct(report.finetuned.schema_compliance_rate)}</div>
+            <div class="kpi-sub">基座 ${pct(report.base.schema_compliance_rate)} <span class="delta-pos">${dpp(report.delta.schema_compliance_rate)}</span></div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">6 领域分类准确率</div>
+            <div class="kpi-val">${pct(report.finetuned.domain_accuracy)}</div>
+            <div class="kpi-sub">基座 ${pct(report.base.domain_accuracy)} <span class="delta-pos">${dpp(report.delta.domain_accuracy)}</span></div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Apple M4 端侧推理速度</div>
+            <div class="kpi-val">${report.finetuned.avg_tokens_per_sec} <span style="font-size:14px;font-weight:500;">tok/s</span></div>
+            <div class="kpi-sub">平均 ${report.finetuned.avg_latency_sec}s / 篇 · 零云端成本</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3><span>逐条测试集对比（点击任意行展开原始输出 Diff）</span><span class="chip">Strict Mode</span></h3>
+          <table>
+            <thead>
+              <tr><th>#</th><th>测试笔记主题</th><th>标准领域</th><th>Base Raw JSON</th><th>LoRA Raw JSON</th><th>Base 领域</th><th>LoRA 领域</th><th>LoRA 耗时</th></tr>
+            </thead>
+            <tbody>
+              ${report.finetuned_cases.map((fc, i) => {
+                const bc = report.base_cases[i];
+                return `
+                  <tr class="clickable-row" data-idx="${i}">
+                    <td>${fc.id}</td>
+                    <td style="font-weight:500;">${esc(fc.gold_title)}</td>
+                    <td><span class="chip">${esc(fc.gold_domain)}</span></td>
+                    <td>${bc.raw_json_valid ? '<span class="badge-ok">PASS</span>' : '<span class="badge-err">FAIL</span>'}</td>
+                    <td>${fc.raw_json_valid ? '<span class="badge-ok">PASS</span>' : '<span class="badge-err">FAIL</span>'}</td>
+                    <td>${bc.domain_match ? '<span class="badge-ok">✓</span>' : '<span class="badge-warn">✗</span>'}</td>
+                    <td>${fc.domain_match ? '<span class="badge-ok">✓</span>' : '<span class="badge-warn">✗</span>'}</td>
+                    <td class="mono">${fc.latency_sec}s</td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+          <div id="case-diff-panel" style="margin-top:16px;"></div>
+        </div>
+
+        <div class="panel">
+          <h3><span>v2 数据飞轮：自动挖掘 DPO 偏好对（data/dpo_pairs.jsonl）</span><span class="badge-ok">已挖掘 ${dpo_pairs ? dpo_pairs.length : 0} 组</span></h3>
+          <div style="font-size:13px;color:var(--text-muted);margin-bottom:10px;">
+            系统自动从 Eval 错题中抽取格式漂移与边界误判样本，构造成标准 (prompt, chosen, rejected) DPO 训练集，形成“上线 → Eval → Bad Case 挖掘 → DPO 对齐”闭环。
+          </div>
+          ${dataset_stats ? `
+          <div style="font-size:12.5px;display:flex;gap:20px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--border);">
+            <span>独立源笔记：<b>${dataset_stats.unique_source_notes}</b> 篇</span>
+            <span>训练集：<b>${dataset_stats.train_samples}</b> 条</span>
+            <span>验证集：<b>${dataset_stats.valid_samples}</b> 条</span>
+            <span>测试集：<b>${dataset_stats.test_samples}</b> 条</span>
+            <span style="color:var(--green);">防泄露校验：<b>${esc(dataset_stats.leakage_check)}</b></span>
+          </div>` : ""}
+        </div>
+      `;
+
+      el.querySelectorAll(".clickable-row").forEach(tr => {
+        tr.addEventListener("click", () => renderCaseDiff(Number(tr.dataset.idx)));
+      });
+      renderCaseDiff(0);
+    }
+
+    function renderCaseDiff(idx) {
+      const report = state.evalCache?.report;
+      if (!report) return;
+      const bc = report.base_cases[idx];
+      const fc = report.finetuned_cases[idx];
+      document.getElementById("case-diff-panel").innerHTML = `
+        <div style="font-size:13px;font-weight:600;margin-bottom:6px;">Case #${fc.id} 原始输出 Diff：${esc(fc.gold_title)}（标准领域：${esc(fc.gold_domain)}）</div>
+        <div class="diff-grid">
+          <div>
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">Base 原始输出（Raw JSON: ${bc.raw_json_valid ? 'PASS' : 'FAIL'} · 耗时 ${bc.latency_sec}s）</div>
+            <div class="raw-pre">${esc(bc.raw_preview)}</div>
+          </div>
+          <div>
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">LoRA 微调输出（Raw JSON: ${fc.raw_json_valid ? 'PASS' : 'FAIL'} · 耗时 ${fc.latency_sec}s）</div>
+            <div class="raw-pre">${esc(fc.raw_preview)}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    loadNotes();
+  </script>
+</body>
+</html>
