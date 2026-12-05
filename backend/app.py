@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from backend.retriever import LocalHybridRetriever
@@ -18,6 +19,7 @@ from backend.vault import MarkdownVault
 ROOT = Path(__file__).resolve().parent.parent
 VAULT_DIR = ROOT / "vault"
 FRONTEND_FILE = ROOT / "frontend" / "index.html"
+FRONTEND_DIR = ROOT / "frontend"
 EVAL_REPORT_FILE = ROOT / "eval_results" / "benchmark_report.json"
 DATASET_STATS_FILE = ROOT / "data" / "dataset_stats.json"
 DPO_PAIRS_FILE = ROOT / "data" / "dpo_pairs.jsonl"
@@ -63,6 +65,10 @@ class ChatReq(BaseModel):
 @app.get("/")
 def serve_index() -> FileResponse:
     return FileResponse(FRONTEND_FILE)
+
+
+# 设计系统样式表（tokens.css / primitives.css）与 index.html 同目录存放。
+app.mount("/design-system", StaticFiles(directory=FRONTEND_DIR / "design-system"), name="design-system")
 
 
 @app.get("/api/status")
