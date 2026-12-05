@@ -16,6 +16,11 @@
   background: var(--selection-bg);
 }
 
+/* 组件类会显式声明 display，必须保证 hidden 属性始终生效 */
+[hidden] {
+  display: none !important;
+}
+
 :where(html) {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -51,11 +56,11 @@
   background: transparent;
 }
 
-/* 统一焦点环：只在键盘导航时出现 */
+/* 统一焦点环：只在键盘导航时出现。
+   注意不要在这里改写 border-radius / border，否则聚焦瞬间控件形状会跳变。 */
 :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
-  border-radius: var(--radius-sm);
 }
 
 @media (prefers-reduced-motion: reduce) {
