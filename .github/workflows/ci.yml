@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install non-MLX dependencies
+        run: pip install pyyaml pydantic fastapi python-multipart certifi
+      - name: Compile check all Python files
+        run: python -m compileall -q backend data_pipeline training tests
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v

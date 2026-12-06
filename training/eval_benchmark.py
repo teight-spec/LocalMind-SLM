@@ -134,6 +134,7 @@ def evaluate_model(
                 "latency_sec": round(dt, 2),
                 "output_tokens": out_tokens,
                 **metrics,
+                "raw_output": output.strip(),
                 "raw_preview": output.strip()[:260],
             }
         )

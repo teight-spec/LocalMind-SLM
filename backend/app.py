@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import json
 import platform
+import threading
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from backend.retriever import LocalHybridRetriever
 from backend.slm_engine import DEFAULT_BASE_MODEL, LocalSLMEngine
-from backend.vault import MarkdownVault
+from backend.vault import MarkdownVault, parse_markdown_frontmatter
 
 ROOT = Path(__file__).resolve().parent.parent
 VAULT_DIR = ROOT / "vault"
@@ -23,18 +25,37 @@ FRONTEND_DIR = ROOT / "frontend"
 EVAL_REPORT_FILE = ROOT / "eval_results" / "benchmark_report.json"
 DATASET_STATS_FILE = ROOT / "data" / "dataset_stats.json"
 DPO_PAIRS_FILE = ROOT / "data" / "dpo_pairs.jsonl"
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+LOCAL_ORIGINS = {"localhost", "127.0.0.1", "::1"}
 
 app = FastAPI(title="LocalMind-SLM", version="2.0.0")
+
+
+@app.middleware("http")
+async def csrf_origin_guard(request: Request, call_next):
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        sec_fetch = (request.headers.get("sec-fetch-site") or "").lower()
+        if sec_fetch == "cross-site":
+            return JSONResponse(status_code=403, content={"detail": "Cross-site mutation blocked"})
+        origin = request.headers.get("origin")
+        if origin:
+            host = (urlparse(origin).hostname or "").lower()
+            if host not in LOCAL_ORIGINS:
+                return JSONResponse(status_code=403, content={"detail": "Non-local Origin blocked"})
+    return await call_next(request)
+
 
 vault = MarkdownVault(VAULT_DIR)
 retriever = LocalHybridRetriever()
 engine = LocalSLMEngine()
+_index_lock = threading.RLock()
 
 
 def refresh_index() -> list[dict[str, Any]]:
-    notes = vault.list_notes()
-    retriever.index(notes)
-    return notes
+    with _index_lock:
+        notes = vault.list_notes()
+        retriever.index(notes)
+        return notes
 
 
 refresh_index()
@@ -45,6 +66,13 @@ class CreateNoteReq(BaseModel):
     content: str = Field(..., min_length=1)
     domain: str = "未分类"
     tags: list[str] = []
+
+
+class UpdateNoteReq(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+    content: str = Field(..., min_length=1)
+    domain: str | None = None
+    tags: list[str] | None = None
 
 
 class ExtractReq(BaseModel):
@@ -81,7 +109,7 @@ def api_status() -> dict[str, Any]:
         "hardware": f"Apple Silicon ({platform.machine()})",
         "base_model": DEFAULT_BASE_MODEL,
         "lora_adapter_ready": engine.adapter_ready(),
-        "vault_dir": str(VAULT_DIR),
+        "vault_dir": "vault/",
         "notes_count": len(notes),
         "eval_report_ready": EVAL_REPORT_FILE.exists(),
     }
@@ -105,18 +133,42 @@ def api_create_note(req: CreateNoteReq) -> dict[str, Any]:
     return {"note": note}
 
 
+@app.put("/api/notes/{filename}")
+def api_update_note(filename: str, req: UpdateNoteReq) -> dict[str, Any]:
+    note = vault.update_note(
+        filename=filename,
+        title=req.title,
+        content=req.content,
+        domain=req.domain,
+        tags=req.tags,
+    )
+    if not note:
+        raise HTTPException(status_code=404, detail="Note not found")
+    refresh_index()
+    return {"note": note}
+
+
 @app.post("/api/upload")
 async def api_upload_note(file: UploadFile = File(...)) -> dict[str, Any]:
     raw_name = Path(file.filename or "imported_note.md").name
     if not raw_name.lower().endswith((".md", ".txt")):
         raise HTTPException(status_code=400, detail="仅支持导入 .md 或 .txt 文本文件")
-    content_bytes = await file.read()
+    content_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="上传文件超过 5MB 上限")
     try:
-        text = content_bytes.decode("utf-8")
+        text = content_bytes.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = content_bytes.decode("gb18030", errors="replace")
-    title = Path(raw_name).stem
-    note = vault.save_note(title=title, content=text)
+    meta, body = parse_markdown_frontmatter(text)
+    if not body.strip():
+        raise HTTPException(status_code=400, detail="文件内容为空")
+    title = str(meta.get("title") or Path(raw_name).stem)
+    domain = str(meta.get("domain") or "未分类")
+    raw_tags = meta.get("tags")
+    tags = [str(t) for t in raw_tags] if isinstance(raw_tags, list) else []
+    card = meta.get("card") if isinstance(meta.get("card"), dict) else None
+    note = vault.save_note(title=title, content=body, domain=domain, tags=tags, card=card)
     refresh_index()
     return {"note": note}
 
@@ -193,7 +245,7 @@ def api_knowledge_graph() -> dict[str, Any]:
 def api_extract(req: ExtractReq) -> dict[str, Any]:
     result = engine.extract_card(req.text, mode=req.mode)
     if req.save_to_filename:
-        updated = vault.update_card(req.save_to_filename, result["card"])
+        updated = vault.update_card(req.save_to_filename, result["card"], content=req.text)
         refresh_index()
         result["updated_note"] = updated
     related = retriever.search(
@@ -237,8 +289,12 @@ def api_chat_stream(req: ChatReq) -> StreamingResponse:
     ]
 
     def event_stream():
-        for event_name, payload in engine.stream_rag_chat(req.question, enriched, mode="base"):
-            yield f"event: {event_name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+        try:
+            for event_name, payload in engine.stream_rag_chat(req.question, enriched, mode="base"):
+                yield f"event: {event_name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+        except Exception as exc:
+            err_payload = {"error": str(exc)}
+            yield f"event: error\ndata: {json.dumps(err_payload, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
         event_stream(),

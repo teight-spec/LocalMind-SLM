@@ -606,6 +606,7 @@
               <button class="ds-seg__item" aria-pressed="false" data-mode="base">原始基座</button>
               <button class="ds-seg__item" aria-pressed="false" data-mode="arena">同屏对比</button>
             </div>
+            <button class="ds-btn ds-btn--ghost" id="btn-delete-note" title="删除当前笔记">删除</button>
             <button class="ds-btn ds-btn--secondary" id="btn-save-note">保存 MD</button>
             <button class="ds-btn ds-btn--primary" id="btn-extract">提炼卡片</button>
           </div>
@@ -842,6 +843,7 @@
         const res = await fetch("/api/upload", { method: "POST", body: fd });
         if (!res.ok) throw new Error("请确认文件为 .md 或 .txt");
         const data = await res.json();
+        state.graphData = null;
         await loadNotes(data.note.filename);
         toast(`已导入 ${data.note.title}`);
       } catch (err) {
@@ -1031,6 +1033,29 @@
       $("note-title").focus();
     });
 
+    $("btn-delete-note").addEventListener("click", async () => {
+      if (!state.currentFilename) return toast("当前没有可删除的已保存笔记", "danger");
+      if (!window.confirm(`确定删除笔记 ${state.currentFilename}？`)) return;
+      const btn = $("btn-delete-note");
+      setLoading(btn, true, "删除中");
+      try {
+        const res = await fetch("/api/notes/" + encodeURIComponent(state.currentFilename), { method: "DELETE" });
+        if (!res.ok) throw new Error("服务返回 " + res.status);
+        state.currentFilename = null;
+        state.graphData = null;
+        $("note-title").value = "";
+        $("note-content").value = "";
+        updateCharCount();
+        await loadNotes();
+        toast("已删除笔记");
+      } catch (err) {
+        toast("删除失败：" + err.message, "danger");
+      } finally {
+        setLoading(btn, false);
+        btn.removeAttribute("aria-label");
+      }
+    });
+
     $("btn-save-note").addEventListener("click", async () => {
       const title = $("note-title").value.trim() || "未命名笔记";
       const content = $("note-content").value.trim();
@@ -1038,14 +1063,18 @@
       const btn = $("btn-save-note");
       setLoading(btn, true, "保存中");
       try {
-        const res = await fetch("/api/notes", {
-          method: "POST", headers: { "Content-Type": "application/json" },
+        const isUpdate = Boolean(state.currentFilename);
+        const url = isUpdate ? "/api/notes/" + encodeURIComponent(state.currentFilename) : "/api/notes";
+        const res = await fetch(url, {
+          method: isUpdate ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ title, content }),
         });
         if (!res.ok) throw new Error("服务返回 " + res.status);
         const data = await res.json();
+        state.graphData = null;
         await loadNotes(data.note.filename);
-        toast("已保存到 vault/");
+        toast(isUpdate ? "已原地更新笔记" : "已保存到 vault/");
       } catch (err) {
         toast("保存失败：" + err.message, "danger");
       } finally {
@@ -1076,7 +1105,10 @@
           const data = await res.json();
           renderCard(data.card, data, data.faithfulness);
           renderRelated(data.related_notes || []);
-          if (state.currentFilename) await loadNotes(state.currentFilename);
+          if (state.currentFilename) {
+            state.graphData = null;
+            await loadNotes(state.currentFilename);
+          }
         }
       } catch (e) {
         toast("推理失败：" + e.message, "danger");
@@ -1088,13 +1120,18 @@
 
     /* ---------------------------------------------------------- 知识星图 */
     async function loadGraph() {
-      let data = state.graphData;
-      if (!data) {
-        const res = await fetch("/api/graph");
-        data = await res.json();
-        state.graphData = data;
+      try {
+        let data = state.graphData;
+        if (!data) {
+          const res = await fetch("/api/graph");
+          if (!res.ok) throw new Error("服务返回 " + res.status);
+          data = await res.json();
+          state.graphData = data;
+        }
+        drawGraph(data);
+      } catch (err) {
+        toast("图谱加载失败：" + err.message, "danger");
       }
-      drawGraph(data);
     }
 
     function drawGraph({ nodes, edges }) {
@@ -1113,7 +1150,7 @@
         const a = pos[e.source], b = pos[e.target];
         if (!a || !b) return "";
         const opacity = Math.min(0.85, 0.2 + e.weight * 2.5);
-        return `<line class="g-edge" data-a="${esc(e.source)}" data-b="${esc(e.target)}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="var(--separator-strong)" stroke-width="${1 + e.weight * 4}" stroke-opacity="${opacity}" stroke-linecap="round" />`;
+        return `<line class="g-edge" data-a="${esc(e.source)}" data-b="${esc(e.target)}" data-base-opacity="${opacity}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="var(--separator-strong)" stroke-width="${1 + e.weight * 4}" stroke-opacity="${opacity}" stroke-linecap="round" />`;
       }).join("");
 
       const nodeHtml = nodes.map((n) => {
@@ -1142,7 +1179,7 @@
         g.addEventListener("mouseleave", () => {
           svg.querySelectorAll(".g-edge").forEach((l) => {
             l.setAttribute("stroke", "var(--separator-strong)");
-            l.setAttribute("stroke-opacity", "0.45");
+            l.setAttribute("stroke-opacity", l.dataset.baseOpacity || "0.45");
           });
         });
         g.addEventListener("click", () => {
@@ -1194,9 +1231,47 @@
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ question: q, top_k: 3 }),
         });
+        if (!res.ok || !res.body) throw new Error("服务返回 " + res.status);
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buf = "";
+
+        const handleFrame = (frame) => {
+          const lines = frame.split("\n");
+          let ev = "message", dataStr = "";
+          for (const l of lines) {
+            if (l.startsWith("event:")) ev = l.slice(6).trim();
+            if (l.startsWith("data:")) dataStr += l.slice(5).trim();
+          }
+          if (!dataStr) return;
+          const payload = JSON.parse(dataStr);
+          if (ev === "citations") {
+            if (payload.citations && payload.citations.length) {
+              citeEl.hidden = false;
+              citeEl.innerHTML = payload.citations.map((c) =>
+                `<span class="cite-pill" role="button" tabindex="0" data-fn="${esc(c.filename)}">${esc(c.filename)} · ${(c.score * 100).toFixed(0)}%</span>`
+              ).join("");
+              citeEl.querySelectorAll(".cite-pill").forEach((p) => {
+                const open = () => { switchView("vault"); selectNote(p.dataset.fn); };
+                p.addEventListener("click", open);
+                p.addEventListener("keydown", (e) => {
+                  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+                });
+              });
+            }
+            ansEl.textContent = "";
+          } else if (ev === "token") {
+            fullText += payload.text;
+            ansEl.textContent = fullText;
+            box.scrollTop = box.scrollHeight;
+          } else if (ev === "error") {
+            throw new Error(payload.error || "流式生成失败");
+          } else if (ev === "done") {
+            citeEl.hidden = false;
+            citeEl.insertAdjacentHTML("beforeend",
+              `<span class="mono cite-meta">TTFT ${payload.ttft_sec}s · 总计 ${payload.latency_sec}s · ${payload.tokens_per_sec} tok/s</span>`);
+          }
+        };
 
         while (true) {
           const { done, value } = await reader.read();
@@ -1204,42 +1279,10 @@
           buf += decoder.decode(value, { stream: true });
           const frames = buf.split("\n\n");
           buf = frames.pop();
-
-          for (const frame of frames) {
-            const lines = frame.split("\n");
-            let ev = "message", dataStr = "";
-            for (const l of lines) {
-              if (l.startsWith("event:")) ev = l.slice(6).trim();
-              if (l.startsWith("data:")) dataStr += l.slice(5).trim();
-            }
-            if (!dataStr) continue;
-            const payload = JSON.parse(dataStr);
-            if (ev === "citations") {
-              if (payload.citations && payload.citations.length) {
-                citeEl.hidden = false;
-                citeEl.innerHTML = payload.citations.map((c) =>
-                  `<span class="cite-pill" role="button" tabindex="0" data-fn="${esc(c.filename)}">${esc(c.filename)} · ${(c.score * 100).toFixed(0)}%</span>`
-                ).join("");
-                citeEl.querySelectorAll(".cite-pill").forEach((p) => {
-                  const open = () => { switchView("vault"); selectNote(p.dataset.fn); };
-                  p.addEventListener("click", open);
-                  p.addEventListener("keydown", (e) => {
-                    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
-                  });
-                });
-              }
-              ansEl.textContent = "";
-            } else if (ev === "token") {
-              fullText += payload.text;
-              ansEl.textContent = fullText;
-              box.scrollTop = box.scrollHeight;
-            } else if (ev === "done") {
-              citeEl.hidden = false;
-              citeEl.insertAdjacentHTML("beforeend",
-                `<span class="mono cite-meta">TTFT ${payload.ttft_sec}s · 总计 ${payload.latency_sec}s · ${payload.tokens_per_sec} tok/s</span>`);
-            }
-          }
+          for (const frame of frames) handleFrame(frame);
         }
+        buf += decoder.decode();
+        if (buf.trim()) handleFrame(buf);
       } catch (e) {
         ansEl.textContent = "流式推理出错：" + e.message;
       } finally {
@@ -1260,8 +1303,15 @@
     /* ---------------------------------------------------------- Eval 看板 */
     async function loadEval() {
       const el = $("eval-content");
-      const res = await fetch("/api/eval");
-      const data = await res.json();
+      let data;
+      try {
+        const res = await fetch("/api/eval");
+        if (!res.ok) throw new Error("服务返回 " + res.status);
+        data = await res.json();
+      } catch (err) {
+        toast("评测报告加载失败：" + err.message, "danger");
+        return;
+      }
       state.evalCache = data;
       const { report, dataset_stats, dpo_pairs } = data;
       if (!report) {

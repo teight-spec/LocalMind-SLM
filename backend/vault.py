@@ -11,13 +11,45 @@ from typing import Any
 import yaml
 
 
-FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
+FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
+EMPTY_FRONTMATTER_RE = re.compile(r"^---\s*\n---\s*(?:\n|$)")
 
 
 def slugify_filename(title: str) -> str:
-    clean = re.sub(r"[\\/:*?\"<>|]+", "", title).strip()
+    clean = re.sub(r"[\x00-\x1f\x7f\\/:*?\"<>|]+", "", title).strip()
     clean = re.sub(r"\s+", "_", clean)
-    return clean[:50] or f"note_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    clean = clean.strip("._ ")
+    if not clean or clean in (".", ".."):
+        return f"note_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    return clean[:50]
+
+
+def parse_markdown_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
+    text = raw.lstrip("\ufeff")
+    meta: dict[str, Any] = {}
+    body = text
+    m = FRONTMATTER_RE.match(text)
+    if m:
+        try:
+            loaded = yaml.safe_load(m.group(1))
+            if isinstance(loaded, dict):
+                meta = loaded
+        except Exception:
+            meta = {}
+        body = text[m.end() :].strip()
+    else:
+        m_empty = EMPTY_FRONTMATTER_RE.match(text)
+        if m_empty:
+            body = text[m_empty.end() :].strip()
+    return meta, body
+
+
+def _read_text_fallback(path: Path) -> str:
+    raw_bytes = path.read_bytes()
+    try:
+        return raw_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw_bytes.decode("gb18030", errors="replace")
 
 
 class MarkdownVault:
@@ -26,18 +58,8 @@ class MarkdownVault:
         self.vault_dir.mkdir(parents=True, exist_ok=True)
 
     def _parse_file(self, path: Path) -> dict[str, Any]:
-        raw = path.read_text(encoding="utf-8")
-        meta: dict[str, Any] = {}
-        body = raw
-        m = FRONTMATTER_RE.match(raw)
-        if m:
-            try:
-                loaded = yaml.safe_load(m.group(1))
-                if isinstance(loaded, dict):
-                    meta = loaded
-            except Exception:
-                meta = {}
-            body = raw[m.end() :].strip()
+        raw = _read_text_fallback(path)
+        meta, body = parse_markdown_frontmatter(raw)
 
         stat = path.stat()
         card = meta.get("card") if isinstance(meta.get("card"), dict) else None
@@ -63,12 +85,17 @@ class MarkdownVault:
 
     def list_notes(self) -> list[dict[str, Any]]:
         notes = []
-        for path in sorted(
-            self.vault_dir.glob("*.md"),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        ):
-            notes.append(self._parse_file(path))
+        candidates = []
+        for path in self.vault_dir.glob("*.md"):
+            try:
+                candidates.append((path.stat().st_mtime, path))
+            except OSError:
+                continue
+        for _, path in sorted(candidates, key=lambda item: item[0], reverse=True):
+            try:
+                notes.append(self._parse_file(path))
+            except OSError:
+                continue
         return notes
 
     def get_note(self, filename: str) -> dict[str, Any] | None:
@@ -114,13 +141,38 @@ class MarkdownVault:
         path.write_text(full_text, encoding="utf-8")
         return self._parse_file(path)
 
-    def update_card(self, filename: str, card: dict[str, Any]) -> dict[str, Any] | None:
+    def update_note(
+        self,
+        filename: str,
+        title: str,
+        content: str,
+        domain: str | None = None,
+        tags: list[str] | None = None,
+    ) -> dict[str, Any] | None:
+        note = self.get_note(filename)
+        if not note:
+            return None
+        return self.save_note(
+            title=title,
+            content=content,
+            domain=domain if domain is not None else note["domain"],
+            tags=tags if tags is not None else note["tags"],
+            card=note["card"],
+            filename=note["filename"],
+        )
+
+    def update_card(
+        self,
+        filename: str,
+        card: dict[str, Any],
+        content: str | None = None,
+    ) -> dict[str, Any] | None:
         note = self.get_note(filename)
         if not note:
             return None
         return self.save_note(
             title=card.get("title") or note["title"],
-            content=note["content"],
+            content=content if content is not None else note["content"],
             domain=card.get("domain") or note["domain"],
             tags=card.get("tags") or note["tags"],
             card=card,

@@ -4,41 +4,61 @@ from __future__ import annotations
 
 import math
 import re
+import threading
 from collections import Counter
+from dataclasses import dataclass
 from typing import Any
 
 
-TOKEN_RE = re.compile(r"[a-zA-Z0-9_]+|[\u4e00-\u9fff]")
+RUN_RE = re.compile(r"[a-z0-9_]+|[\u4e00-\u9fff]+")
 
 
 def tokenize_hybrid(text: str) -> list[str]:
-    """Produce unigrams + Chinese bigrams for strong offline ZH/EN retrieval."""
-    raw_tokens = TOKEN_RE.findall(text.lower())
-    tokens = list(raw_tokens)
-    for i in range(len(raw_tokens) - 1):
-        a, b = raw_tokens[i], raw_tokens[i + 1]
-        if len(a) == 1 and len(b) == 1 and "\u4e00" <= a <= "\u9fff" and "\u4e00" <= b <= "\u9fff":
-            tokens.append(a + b)
+    """Produce unigrams + contiguous-run Chinese bigrams (never crossing punctuation)."""
+    tokens: list[str] = []
+    for run in RUN_RE.findall(text.lower()):
+        if "\u4e00" <= run[0] <= "\u9fff":
+            tokens.extend(run)
+            for i in range(len(run) - 1):
+                tokens.append(run[i : i + 2])
+        else:
+            tokens.append(run)
     return tokens
 
 
+@dataclass(frozen=True)
+class _IndexSnapshot:
+    docs: tuple[dict[str, Any], ...]
+    doc_tokens: tuple[list[str], ...]
+    doc_tf: tuple[Counter[str], ...]
+    df: Counter[str]
+    avg_dl: float
+
+
 class LocalHybridRetriever:
-    """Combines BM25 lexical matching with TF-IDF cosine similarity."""
+    """Combines BM25 lexical matching with TF-IDF cosine similarity (thread-safe)."""
 
     def __init__(self) -> None:
-        self.docs: list[dict[str, Any]] = []
-        self.doc_tokens: list[list[str]] = []
-        self.doc_tf: list[Counter[str]] = []
-        self.df: Counter[str] = Counter()
-        self.avg_dl: float = 1.0
+        self._lock = threading.RLock()
+        self._snap = _IndexSnapshot(
+            docs=(),
+            doc_tokens=(),
+            doc_tf=(),
+            df=Counter(),
+            avg_dl=1.0,
+        )
+
+    @property
+    def docs(self) -> list[dict[str, Any]]:
+        return list(self._snap.docs)
 
     def index(self, notes: list[dict[str, Any]]) -> None:
-        self.docs = notes
-        self.doc_tokens = []
-        self.doc_tf = []
-        self.df = Counter()
+        docs = tuple(notes)
+        doc_tokens: list[list[str]] = []
+        doc_tf: list[Counter[str]] = []
+        df: Counter[str] = Counter()
 
-        for note in notes:
+        for note in docs:
             parts = [
                 note.get("title", ""),
                 note.get("domain", ""),
@@ -51,50 +71,69 @@ class LocalHybridRetriever:
                 parts.extend(card.get("core_arguments", []))
             toks = tokenize_hybrid(" ".join(parts))
             tf = Counter(toks)
-            self.doc_tokens.append(toks)
-            self.doc_tf.append(tf)
+            doc_tokens.append(toks)
+            doc_tf.append(tf)
             for term in tf:
-                self.df[term] += 1
+                df[term] += 1
 
-        total_len = sum(len(t) for t in self.doc_tokens)
-        self.avg_dl = total_len / max(len(self.docs), 1)
+        total_len = sum(len(t) for t in doc_tokens)
+        avg_dl = total_len / max(len(docs), 1)
+        snap = _IndexSnapshot(
+            docs=docs,
+            doc_tokens=tuple(doc_tokens),
+            doc_tf=tuple(doc_tf),
+            df=df,
+            avg_dl=avg_dl,
+        )
+        with self._lock:
+            self._snap = snap
 
-    def _idf(self, term: str) -> float:
-        n = len(self.docs)
-        df = self.df.get(term, 0)
+    @staticmethod
+    def _idf(snap: _IndexSnapshot, term: str) -> float:
+        n = len(snap.docs)
+        df = snap.df.get(term, 0)
         return math.log((n - df + 0.5) / (df + 0.5) + 1.0)
 
-    def _bm25_score(self, q_tokens: list[str], doc_idx: int, k1: float = 1.5, b: float = 0.75) -> float:
-        tf = self.doc_tf[doc_idx]
-        dl = len(self.doc_tokens[doc_idx]) or 1
+    def _bm25_score(
+        self,
+        snap: _IndexSnapshot,
+        q_tokens: list[str],
+        doc_idx: int,
+        k1: float = 1.5,
+        b: float = 0.75,
+    ) -> float:
+        tf = snap.doc_tf[doc_idx]
+        dl = len(snap.doc_tokens[doc_idx]) or 1
         score = 0.0
         for term in set(q_tokens):
             f = tf.get(term, 0)
             if f == 0:
                 continue
-            idf = self._idf(term)
-            denom = f + k1 * (1.0 - b + b * dl / self.avg_dl)
+            idf = self._idf(snap, term)
+            denom = f + k1 * (1.0 - b + b * dl / snap.avg_dl)
             score += idf * (f * (k1 + 1.0)) / denom
         return score
 
-    def _cosine_score(self, q_tf: Counter[str], doc_idx: int) -> float:
-        d_tf = self.doc_tf[doc_idx]
+    def _cosine_score(
+        self, snap: _IndexSnapshot, q_tf: Counter[str], doc_idx: int
+    ) -> float:
+        d_tf = snap.doc_tf[doc_idx]
         dot = 0.0
         q_norm = 0.0
         d_norm = 0.0
 
         for term, cnt in q_tf.items():
-            w = cnt * self._idf(term)
+            w = cnt * self._idf(snap, term)
             q_norm += w * w
             if term in d_tf:
-                dw = d_tf[term] * self._idf(term)
+                dw = d_tf[term] * self._idf(snap, term)
                 dot += w * dw
 
         if dot == 0.0 or q_norm == 0.0:
             return 0.0
 
         for term, cnt in d_tf.items():
-            dw = cnt * self._idf(term)
+            dw = cnt * self._idf(snap, term)
             d_norm += dw * dw
 
         return dot / (math.sqrt(q_norm) * math.sqrt(max(d_norm, 1e-9)))
@@ -105,22 +144,30 @@ class LocalHybridRetriever:
         top_k: int = 4,
         exclude_filename: str | None = None,
     ) -> list[dict[str, Any]]:
-        if not self.docs or not query.strip():
+        with self._lock:
+            snap = self._snap
+
+        if not snap.docs or not query.strip():
             return []
 
         q_tokens = tokenize_hybrid(query)
         q_tf = Counter(q_tokens)
 
-        scored: list[tuple[float, int]] = []
-        raw_bm25 = [self._bm25_score(q_tokens, i) for i in range(len(self.docs))]
-        max_bm25 = max(raw_bm25) if raw_bm25 else 1.0
-        max_bm25 = max(max_bm25, 1e-6)
+        candidate_indices = [
+            i
+            for i, doc in enumerate(snap.docs)
+            if not (exclude_filename and doc["filename"] == exclude_filename)
+        ]
+        if not candidate_indices:
+            return []
 
-        for i, doc in enumerate(self.docs):
-            if exclude_filename and doc["filename"] == exclude_filename:
-                continue
+        raw_bm25 = {i: self._bm25_score(snap, q_tokens, i) for i in candidate_indices}
+        max_bm25 = max(max(raw_bm25.values(), default=0.0), 1e-6)
+
+        scored: list[tuple[float, int]] = []
+        for i in candidate_indices:
             bm25_norm = raw_bm25[i] / max_bm25
-            cos = self._cosine_score(q_tf, i)
+            cos = self._cosine_score(snap, q_tf, i)
             hybrid = 0.55 * bm25_norm + 0.45 * cos
             if hybrid > 0.02:
                 scored.append((hybrid, i))
@@ -128,7 +175,7 @@ class LocalHybridRetriever:
         scored.sort(key=lambda x: x[0], reverse=True)
         results = []
         for score, idx in scored[:top_k]:
-            doc = self.docs[idx]
+            doc = snap.docs[idx]
             snippet = doc["content"][:180].replace("\n", " ").strip()
             results.append(
                 {

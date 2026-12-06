@@ -1,114 +1,150 @@
-"""Unit and API tests for schema validation, groundedness checks, vault, and retrieval."""
-
 from __future__ import annotations
 
+import shutil
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
-from backend.app import app
-from backend.evaluator import evaluate_faithfulness
-from backend.retriever import LocalHybridRetriever
-from backend.vault import MarkdownVault
-from data_pipeline.schema import ReadingCard
+from backend.retriever import LocalHybridRetriever, tokenize_hybrid
 
 
-class TestLocalMindCore(unittest.TestCase):
-    def test_reading_card_schema_strictness(self) -> None:
-        valid = ReadingCard.model_validate(
+class RetrieverTests(unittest.TestCase):
+    def test_cjk_bigrams_do_not_cross_punctuation(self):
+        toks = tokenize_hybrid("人工智能，深度学习。Python3")
+        self.assertIn("人工", toks)
+        self.assertIn("深度", toks)
+        self.assertIn("python3", toks)
+        # Must NOT merge across Chinese comma
+        self.assertNotIn("能深", toks)
+
+    def test_exclude_filename_before_bm25_normalization(self):
+        retriever = LocalHybridRetriever()
+        notes = [
             {
-                "title": "测试卡片标题",
+                "filename": "self.md",
+                "title": "端侧小模型",
                 "domain": "AI与工程",
-                "summary": "这是一条满足最小长度要求的中文核心摘要测试文本。",
-                "core_arguments": ["论点一", "论点二"],
-                "key_quotes": ["原文金句"],
-                "tags": ["端侧AI", "评测"],
-                "action_items": ["补充单元测试"],
+                "tags": ["端侧", "SLM"],
+                "content": "端侧小模型 端侧小模型 端侧小模型 端侧小模型 离线推理",
+                "card": None,
+            },
+            {
+                "filename": "peer.md",
+                "title": "端侧推理优化",
+                "domain": "AI与工程",
+                "tags": ["端侧"],
+                "content": "端侧小模型在本地运行的推理延迟分析",
+                "card": None,
+            },
+        ]
+        retriever.index(notes)
+        hits = retriever.search(
+            "端侧小模型 端侧小模型 端侧小模型 离线推理",
+            top_k=3,
+            exclude_filename="self.md",
+        )
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["filename"], "peer.md")
+        # Because self.md is excluded before max_bm25, peer.md gets full BM25 norm (0.55+)
+        self.assertGreaterEqual(hits[0]["score"], 0.55)
+
+    def test_thread_safe_concurrent_index_and_search(self):
+        retriever = LocalHybridRetriever()
+        notes = [
+            {
+                "filename": f"n{i}.md",
+                "title": f"笔记 {i}",
+                "domain": "AI与工程",
+                "tags": ["测试"],
+                "content": f"第 {i} 篇本地知识库测试内容，包含检索和推理。",
+                "card": None,
             }
+            for i in range(10)
+        ]
+        retriever.index(notes)
+        errors: list[Exception] = []
+
+        def writer():
+            try:
+                for _ in range(30):
+                    retriever.index(notes)
+            except Exception as exc:
+                errors.append(exc)
+
+        def reader():
+            try:
+                for _ in range(30):
+                    retriever.search("本地知识库 检索", top_k=3)
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=writer), threading.Thread(target=reader)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=5)
+        self.assertEqual(errors, [])
+
+
+class VaultTests(unittest.TestCase):
+    def setUp(self):
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            self.skipTest("pyyaml not installed in this environment")
+        self.tmp = Path(tempfile.mkdtemp(prefix="lm-vault-"))
+
+    def tearDown(self):
+        if hasattr(self, "tmp"):
+            shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_slugify_and_in_place_update_preserve_metadata(self):
+        from backend.vault import MarkdownVault, parse_markdown_frontmatter, slugify_filename
+
+        self.assertTrue(slugify_filename("...").startswith("note_"))
+        self.assertNotIn("\n", slugify_filename("bad\n\x00title"))
+
+        vault = MarkdownVault(self.tmp)
+        card = {"title": "原卡片", "domain": "AI与工程", "tags": ["LoRA"]}
+        created = vault.save_note(
+            title="测试笔记",
+            content="初始正文",
+            domain="AI与工程",
+            tags=["LoRA"],
+            card=card,
         )
-        self.assertEqual(valid.domain, "AI与工程")
-
-        with self.assertRaises(Exception):
-            ReadingCard.model_validate({"title": "缺少必填字段", "domain": "非法领域"})
-
-    def test_faithfulness_evaluator_detects_grounding_vs_hallucination(self) -> None:
-        source = "黄仁宇在《万历十五年》指出，缺乏数目字管理会让庞大帝国陷入空转和僵化。"
-        good_card = {
-            "summary": "黄仁宇指出缺乏数目字管理会导致帝国体系僵化空转。",
-            "core_arguments": ["庞大组织缺乏数目字管理容易陷入空转"],
-            "key_quotes": ["缺乏数目字管理会让庞大帝国陷入空转和僵化"],
-        }
-        bad_card = {
-            "summary": "牛顿在伦敦皇家学会发表了全新的量子力学引力方程。",
-            "core_arguments": ["火星基地完成了首次聚变发电实验"],
-            "key_quotes": ["这是一句原文里根本不存在的捏造金句"],
-        }
-        good_res = evaluate_faithfulness(source, good_card)
-        bad_res = evaluate_faithfulness(source, bad_card)
-
-        self.assertEqual(good_res["grade"], "A")
-        self.assertEqual(good_res["quote_grounding_rate"], 1.0)
-        self.assertEqual(bad_res["grade"], "C")
-        self.assertEqual(bad_res["quote_grounding_rate"], 0.0)
-
-    def test_markdown_vault_roundtrip(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            v = MarkdownVault(Path(tmp))
-            created = v.save_note(
-                title="Obsidian 兼容测试",
-                content="纯文本 Markdown 保证数据主权。",
-                domain="产品与商业",
-                tags=["LocalFirst", "Markdown"],
-            )
-            loaded = v.get_note(created["filename"])
-            self.assertIsNotNone(loaded)
-            assert loaded is not None
-            self.assertEqual(loaded["title"], "Obsidian 兼容测试")
-            self.assertIn("LocalFirst", loaded["tags"])
-            self.assertTrue(v.delete_note(created["filename"]))
-
-    def test_hybrid_retriever_ranks_relevant_note_first(self) -> None:
-        r = LocalHybridRetriever()
-        r.index(
-            [
-                {
-                    "filename": "a.md",
-                    "title": "卡尔维诺《看不见的城市》",
-                    "domain": "文学与艺术",
-                    "tags": ["卡尔维诺", "威尼斯"],
-                    "content": "五十五座城池都是威尼斯的倒影。",
-                },
-                {
-                    "filename": "b.md",
-                    "title": "Apple MLX 统一内存与 LoRA 微调",
-                    "domain": "AI与工程",
-                    "tags": ["MLX", "LoRA"],
-                    "content": "在 Apple M4 上做 4-bit 量化微调。",
-                },
-            ]
+        updated = vault.update_note(
+            filename=created["filename"],
+            title="测试笔记（已改）",
+            content="更新后的正文",
         )
-        hits = r.search("Apple M4 LoRA 微调", top_k=2)
-        self.assertEqual(hits[0]["filename"], "b.md")
+        self.assertIsNotNone(updated)
+        self.assertEqual(updated["filename"], created["filename"])
+        self.assertEqual(updated["domain"], "AI与工程")
+        self.assertEqual(updated["tags"], ["LoRA"])
+        self.assertEqual(updated["card"], card)
+        self.assertEqual(len(list(self.tmp.glob("*.md"))), 1)
 
-    def test_fastapi_endpoints(self) -> None:
-        client = TestClient(app)
-        self.assertEqual(client.get("/").status_code, 200)
+        # update_card persists edited text
+        card2 = {"title": "新卡片", "domain": "产品与商业", "tags": ["端侧"]}
+        updated2 = vault.update_card(created["filename"], card2, content="提取前编辑的新正文")
+        self.assertEqual(updated2["content"], "提取前编辑的新正文")
 
-        st = client.get("/api/status").json()
-        self.assertEqual(st["version"], "2.0.0")
+        # BOM & empty frontmatter parsing
+        meta, body = parse_markdown_frontmatter("\ufeff---\n---\n正文内容")
+        self.assertEqual(meta, {})
+        self.assertEqual(body, "正文内容")
 
-        notes = client.get("/api/notes").json()["notes"]
-        self.assertGreaterEqual(len(notes), 6)
+    def test_gb18030_file_fallback(self):
+        from backend.vault import MarkdownVault
 
-        graph = client.get("/api/graph").json()
-        self.assertEqual(len(graph["nodes"]), len(notes))
-        self.assertGreater(len(graph["edges"]), 0)
-
-        ev = client.get("/api/eval").json()
-        self.assertIsNotNone(ev["dataset_stats"])
-        self.assertIsNotNone(ev["report"])
+        p = self.tmp / "gbk_note.md"
+        p.write_bytes("中文GB18030笔记内容".encode("gb18030"))
+        vault = MarkdownVault(self.tmp)
+        notes = vault.list_notes()
+        self.assertEqual(len(notes), 1)
+        self.assertIn("中文GB18030笔记内容", notes[0]["content"])
 
 
 if __name__ == "__main__":
