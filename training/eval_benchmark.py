@@ -11,9 +11,6 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from mlx_lm import generate, load
-from mlx_lm.sample_utils import make_sampler
-
 from data_pipeline.schema import ReadingCard
 
 BASE_MODEL = "mlx-community/Qwen2.5-1.5B-Instruct-4bit"
@@ -35,58 +32,72 @@ REQUIRED_FIELDS = (
 def extract_json_lenient(text: str) -> dict[str, Any] | None:
     """Fallback parser used ONLY to inspect domain accuracy even when raw JSON fails."""
     stripped = text.strip()
+    arr_start, arr_end = stripped.find("["), stripped.rfind("]")
+    if arr_start != -1 and arr_end > arr_start:
+        try:
+            loaded_arr = json.loads(stripped[arr_start : arr_end + 1])
+            if isinstance(loaded_arr, list) and loaded_arr and isinstance(loaded_arr[0], dict):
+                return loaded_arr[0]
+        except ValueError:
+            pass
+
     start = stripped.find("{")
     end = stripped.rfind("}")
     if start == -1 or end == -1 or end <= start:
         return None
     try:
-        return json.loads(stripped[start : end + 1])
-    except Exception:
+        loaded = json.loads(stripped[start : end + 1])
+    except ValueError:
         return None
+    return loaded if isinstance(loaded, dict) else None
+
+
+def _parse_strict_dict(text: str) -> dict[str, Any] | None:
+    try:
+        obj = json.loads(text)
+    except ValueError:
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+def _is_valid_reading_card(obj: dict[str, Any] | None) -> bool:
+    if obj is None:
+        return False
+    try:
+        ReadingCard.model_validate(obj)
+        return True
+    except Exception:
+        return False
+
+
+def _has_non_empty_field(val: Any) -> bool:
+    if isinstance(val, str):
+        return bool(val.strip())
+    if isinstance(val, list):
+        return len(val) > 0
+    return False
 
 
 def score_prediction(raw_output: str, gold: dict[str, Any]) -> dict[str, Any]:
     text = raw_output.strip()
-    # 1. Strict raw JSON (no ```json fences, no extra prose)
-    raw_json_valid = False
-    parsed_strict: dict[str, Any] | None = None
-    try:
-        obj = json.loads(text)
-        if isinstance(obj, dict):
-            raw_json_valid = True
-            parsed_strict = obj
-    except Exception:
-        pass
+    strict_obj = _parse_strict_dict(text)
+    schema_valid = _is_valid_reading_card(strict_obj)
+    diag_obj = strict_obj if strict_obj is not None else extract_json_lenient(text)
 
-    # 2. Strict Pydantic schema compliance
-    schema_valid = False
-    if parsed_strict is not None:
-        try:
-            ReadingCard.model_validate(parsed_strict)
-            schema_valid = True
-        except Exception:
-            pass
+    if not isinstance(diag_obj, dict):
+        return {
+            "raw_json_valid": False,
+            "schema_valid": False,
+            "domain_match": False,
+            "field_completeness": 0.0,
+        }
 
-    # 3. Lenient parse for diagnostic inspection
-    parsed_any = parsed_strict if parsed_strict is not None else extract_json_lenient(text)
-    domain_match = False
-    completeness = 0.0
-    if isinstance(parsed_any, dict):
-        domain_match = parsed_any.get("domain") == gold.get("domain")
-        present = 0
-        for k in REQUIRED_FIELDS:
-            v = parsed_any.get(k)
-            if isinstance(v, str) and len(v.strip()) > 0:
-                present += 1
-            elif isinstance(v, list) and len(v) > 0:
-                present += 1
-        completeness = present / len(REQUIRED_FIELDS)
-
+    present = sum(1 for key in REQUIRED_FIELDS if _has_non_empty_field(diag_obj.get(key)))
     return {
-        "raw_json_valid": raw_json_valid,
+        "raw_json_valid": strict_obj is not None,
         "schema_valid": schema_valid,
-        "domain_match": domain_match,
-        "field_completeness": round(completeness, 4),
+        "domain_match": diag_obj.get("domain") == gold.get("domain"),
+        "field_completeness": round(present / len(REQUIRED_FIELDS), 4),
     }
 
 
@@ -96,6 +107,9 @@ def evaluate_model(
     adapter_path: str | None,
     test_rows: list[dict],
 ) -> dict[str, Any]:
+    from mlx_lm import generate, load
+    from mlx_lm.sample_utils import make_sampler
+
     print(f"\n=== Evaluating [{label}] ===")
     model, tokenizer = load(model_id, adapter_path=adapter_path)
     sampler = make_sampler(temp=0.0)

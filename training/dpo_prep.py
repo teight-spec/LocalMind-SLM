@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -18,8 +19,123 @@ TEST_PATH = ROOT / "data" / "test.jsonl"
 OUT_PATH = ROOT / "data" / "dpo_pairs.jsonl"
 
 
+def _try_parse_json_dict(raw: str) -> dict[str, Any] | None:
+    if not raw:
+        return None
+    try:
+        obj = json.loads(raw)
+    except ValueError:
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+def _index_source_by_title(source_rows: list[dict[str, Any]]) -> dict[str, tuple[str, str]]:
+    indexed: dict[str, tuple[str, str]] = {}
+    for row in source_rows:
+        messages = row.get("messages") or []
+        if len(messages) < 3:
+            continue
+        prompt = messages[1].get("content", "")
+        gold_str = messages[2].get("content", "")
+        gold_obj = _try_parse_json_dict(gold_str)
+        title = str(gold_obj.get("title") or "").strip() if gold_obj else ""
+        if title:
+            indexed[title] = (prompt, gold_str)
+    return indexed
+
+
+def _mine_base_failure(
+    prompt: str,
+    gold_str: str,
+    base_case: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not base_case or base_case.get("schema_valid"):
+        return None
+    rejected = str(base_case.get("raw_output") or "").strip()
+    if not rejected:
+        return None
+    return {
+        "source": "base_schema_failure",
+        "case_id": base_case["id"],
+        "reason": "Raw JSON / Pydantic Schema violation (markdown fence or array wrapper)",
+        "prompt": prompt,
+        "chosen": gold_str,
+        "rejected": rejected,
+    }
+
+
+def _mine_lora_negative(
+    prompt: str,
+    gold_str: str,
+    ft_case: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not ft_case:
+        return None
+    raw_full = str(ft_case.get("raw_output") or "").strip()
+    if not raw_full:
+        return None
+
+    reasons: list[str] = []
+    if not ft_case.get("domain_match"):
+        reasons.append(f"Domain mismatch (expected {ft_case.get('gold_domain')})")
+
+    parsed = _try_parse_json_dict(raw_full)
+    if parsed is not None:
+        faith = evaluate_faithfulness(prompt, parsed)
+        if faith["overall_faithfulness"] < 0.8:
+            reasons.append(f"Low faithfulness ({faith['overall_faithfulness']})")
+
+    if not reasons:
+        return None
+    return {
+        "source": "lora_hard_negative",
+        "case_id": ft_case["id"],
+        "reason": "; ".join(reasons),
+        "prompt": prompt,
+        "chosen": gold_str,
+        "rejected": raw_full,
+    }
+
+
+def mine_dpo_pairs(
+    report: dict[str, Any],
+    source_rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    source_by_title = _index_source_by_title(source_rows)
+    base_by_title = {
+        str(c.get("gold_title") or "").strip(): c for c in report.get("base_cases", [])
+    }
+    ft_by_title = {
+        str(c.get("gold_title") or "").strip(): c for c in report.get("finetuned_cases", [])
+    }
+
+    matched_titles = [
+        title
+        for title in source_by_title
+        if title in base_by_title or title in ft_by_title
+    ]
+    if not matched_titles:
+        raise ValueError(
+            "Eval report cases do not match any titles in --source-split; "
+            "run eval_benchmark on the matching split first to avoid cross-split mispairing."
+        )
+
+    pairs: list[dict[str, Any]] = []
+    for title in matched_titles:
+        prompt, gold_str = source_by_title[title]
+        base_pair = _mine_base_failure(prompt, gold_str, base_by_title.get(title))
+        if base_pair is not None:
+            pairs.append(base_pair)
+        lora_pair = _mine_lora_negative(prompt, gold_str, ft_by_title.get(title))
+        if lora_pair is not None:
+            pairs.append(lora_pair)
+    return pairs
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Mine DPO preference pairs from non-test validation/benchmark failures.")
+    parser = argparse.ArgumentParser(
+        description="Mine DPO preference pairs from non-test validation/benchmark failures."
+    )
     parser.add_argument("--report", type=Path, default=REPORT_PATH)
     parser.add_argument("--source-split", type=Path, default=VALID_PATH)
     parser.add_argument(
@@ -51,56 +167,11 @@ def main() -> None:
         if line.strip()
     ]
 
-    pairs: list[dict] = []
-
-    for idx, row in enumerate(source_rows):
-        prompt = row["messages"][1]["content"]
-        gold_str = row["messages"][2]["content"]
-
-        # 1. Mine Base format/schema failures
-        if idx < len(report.get("base_cases", [])):
-            bc = report["base_cases"][idx]
-            if not bc.get("schema_valid"):
-                rejected = bc.get("raw_output") or bc.get("raw_preview", "")
-                pairs.append(
-                    {
-                        "source": "base_schema_failure",
-                        "case_id": bc["id"],
-                        "reason": "Raw JSON / Pydantic Schema violation (markdown fence or array wrapper)",
-                        "prompt": prompt,
-                        "chosen": gold_str,
-                        "rejected": rejected,
-                    }
-                )
-
-        # 2. Mine LoRA domain or faithfulness weaknesses using full raw_output
-        if idx < len(report.get("finetuned_cases", [])):
-            fc = report["finetuned_cases"][idx]
-            raw_full = fc.get("raw_output") or fc.get("raw_preview", "")
-            reason_parts = []
-            if not fc.get("domain_match"):
-                reason_parts.append(f"Domain mismatch (expected {fc['gold_domain']})")
-            try:
-                parsed = json.loads(raw_full)
-                faith = evaluate_faithfulness(prompt, parsed)
-                if faith["overall_faithfulness"] < 0.8:
-                    reason_parts.append(
-                        f"Low faithfulness ({faith['overall_faithfulness']})"
-                    )
-            except Exception:
-                pass
-
-            if reason_parts:
-                pairs.append(
-                    {
-                        "source": "lora_hard_negative",
-                        "case_id": fc["id"],
-                        "reason": "; ".join(reason_parts),
-                        "prompt": prompt,
-                        "chosen": gold_str,
-                        "rejected": raw_full,
-                    }
-                )
+    try:
+        pairs = mine_dpo_pairs(report, source_rows)
+    except ValueError as exc:
+        print(str(exc))
+        return
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     with OUT_PATH.open("w", encoding="utf-8") as f:

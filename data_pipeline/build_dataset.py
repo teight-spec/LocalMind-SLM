@@ -1680,57 +1680,67 @@ def write_jsonl(path: Path, rows: list[dict]) -> None:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def main() -> None:
-    rng = random.Random(42)
-
-    # 1. Deduplicate by normalized note hash & strictly validate every record with Pydantic
+def group_unique_examples(
+    raw_examples: list[dict],
+) -> dict[str, list[tuple[str, ReadingCard]]]:
     seen_hashes: set[str] = set()
     by_domain: dict[str, list[tuple[str, ReadingCard]]] = {}
 
-    for idx, item in enumerate(RAW_EXAMPLES):
+    for item in raw_examples:
         note = item["note"].strip()
-        h = hashlib.sha256(note.encode("utf-8")).hexdigest()
-        if h in seen_hashes:
+        digest = hashlib.sha256(note.encode("utf-8")).hexdigest()
+        if digest in seen_hashes:
             continue
-        seen_hashes.add(h)
+        seen_hashes.add(digest)
         card = ReadingCard.model_validate(item["card"])
         by_domain.setdefault(card.domain, []).append((note, card))
+    return by_domain
 
-    # 2. Stratified split per domain:
-    #    - 2 unseen notes per domain -> test (12 total, 100% unseen)
-    #    - 1 unseen note per domain  -> valid (6 total, 100% unseen)
-    #    - remaining notes per domain -> train (augmented with 2 prompt wrappers for phrasing robustness)
+
+def _format_standard_rows(pairs: list[tuple[str, ReadingCard]]) -> list[dict]:
+    return [
+        format_chat_record(f"请整理以下阅读笔记：\n\n{note}", card)
+        for note, card in pairs
+    ]
+
+
+def _format_augmented_train_rows(pairs: list[tuple[str, ReadingCard]]) -> list[dict]:
+    return [
+        format_chat_record(wrapper.format(note=note), card)
+        for note, card in pairs
+        for wrapper in TRAIN_USER_WRAPPERS
+    ]
+
+
+def split_domain_examples(
+    items: list[tuple[str, ReadingCard]],
+    rng: random.Random,
+) -> tuple[list[dict], list[dict], list[dict]]:
+    shuffled = list(items)
+    rng.shuffle(shuffled)
+    test_rows = _format_standard_rows(shuffled[:2])
+    valid_rows = _format_standard_rows(shuffled[2:3])
+    train_rows = _format_augmented_train_rows(shuffled[3:])
+    return train_rows, valid_rows, test_rows
+
+
+def main() -> None:
+    rng = random.Random(42)
+    by_domain = group_unique_examples(RAW_EXAMPLES)
+
     train_rows: list[dict] = []
     valid_rows: list[dict] = []
     test_rows: list[dict] = []
-
     domain_counts_total: Counter[str] = Counter()
     domain_counts_test: Counter[str] = Counter()
 
     for domain, items in sorted(by_domain.items()):
-        rng.shuffle(items)
         domain_counts_total[domain] = len(items)
-
-        test_split = items[:2]
-        valid_split = items[2:3]
-        train_split = items[3:]
-
-        for note, card in test_split:
-            domain_counts_test[domain] += 1
-            test_rows.append(
-                format_chat_record(f"请整理以下阅读笔记：\n\n{note}", card)
-            )
-
-        for note, card in valid_split:
-            valid_rows.append(
-                format_chat_record(f"请整理以下阅读笔记：\n\n{note}", card)
-            )
-
-        for note, card in train_split:
-            for wrapper in TRAIN_USER_WRAPPERS:
-                train_rows.append(
-                    format_chat_record(wrapper.format(note=note), card)
-                )
+        d_train, d_valid, d_test = split_domain_examples(items, rng)
+        domain_counts_test[domain] = len(d_test)
+        test_rows.extend(d_test)
+        valid_rows.extend(d_valid)
+        train_rows.extend(d_train)
 
     rng.shuffle(train_rows)
     rng.shuffle(valid_rows)
