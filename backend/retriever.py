@@ -17,12 +17,11 @@ def tokenize_hybrid(text: str) -> list[str]:
     """Produce unigrams + contiguous-run Chinese bigrams (never crossing punctuation)."""
     tokens: list[str] = []
     for run in RUN_RE.findall(text.lower()):
-        if "\u4e00" <= run[0] <= "\u9fff":
-            tokens.extend(run)
-            for i in range(len(run) - 1):
-                tokens.append(run[i : i + 2])
-        else:
+        if not ("\u4e00" <= run[0] <= "\u9fff"):
             tokens.append(run)
+            continue
+        tokens.extend(run)
+        tokens.extend(run[i : i + 2] for i in range(len(run) - 1))
     return tokens
 
 
@@ -138,6 +137,26 @@ class LocalHybridRetriever:
 
         return dot / (math.sqrt(q_norm) * math.sqrt(max(d_norm, 1e-9)))
 
+    def _explain_matched_terms(
+        self,
+        snap: _IndexSnapshot,
+        q_tf: Counter[str],
+        doc_idx: int,
+        limit: int = 3,
+    ) -> list[str]:
+        d_tf = snap.doc_tf[doc_idx]
+        overlaps = [term for term in q_tf if term in d_tf]
+        if not overlaps:
+            return []
+        multi_char = [term for term in overlaps if len(term) >= 2]
+        pool = multi_char if multi_char else overlaps
+        ranked = sorted(
+            pool,
+            key=lambda term: (self._idf(snap, term) * min(d_tf[term], 3), len(term)),
+            reverse=True,
+        )
+        return ranked[:limit]
+
     def search(
         self,
         query: str,
@@ -185,6 +204,7 @@ class LocalHybridRetriever:
                     "tags": doc["tags"],
                     "score": round(score, 3),
                     "snippet": snippet + ("..." if len(doc["content"]) > 180 else ""),
+                    "matched_terms": self._explain_matched_terms(snap, q_tf, idx),
                 }
             )
         return results
