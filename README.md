@@ -19,8 +19,6 @@
 
 ---
 
-基于 Apple Silicon MLX 的本地阅读笔记整理与检索工具。笔记以纯文本 Markdown（含 YAML Frontmatter）存放在 `vault/` 目录，可直接用 Obsidian 打开；结构化卡片抽取与知识库问答均在本机完成，无需外部 API。
-
 ## 核心设计
 
 - **扁平 Markdown 存储**：参考 Reor 的本地优先思路，抽取出的标题、领域分类、核心论点、原文摘录与标签直接写回 `.md` 文件头部，支持拖拽导入 `.md` / `.txt`，可直接用 Obsidian 打开，不做私有数据库锁定。
@@ -92,4 +90,7 @@ python training/dpo_prep.py
 
 ## License
 
-[MIT](LICENSE) © 2026 teight-spec
+原创代码与文档：[MIT](LICENSE) © 2026 teight-spec。
+
+- `data/` 与 `vault/` 中的数据集由本仓库作者的阅读笔记生成；LoRA 权重（`adapters/localmind_lora/`）派生自 [mlx-community/Qwen2.5-1.5B-Instruct-4bit](https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit)（Apache-2.0）。
+- 第三方依赖保留各自许可，详见 [NOTICE.md](NOTICE.md)。
