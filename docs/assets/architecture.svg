@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-label="LocalMind-SLM 本地笔记与混合检索示意图">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a9199"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="400" rx="18" fill="#f7f5ef"/>
+  <g font-family="'PingFang SC','Microsoft YaHei','Noto Sans SC',sans-serif">
+    <text x="36" y="42" font-size="14" fill="#5c6570">LocalMind-SLM · 本地阅读笔记与混合检索（示意架构，非界面截图）</text>
+
+    <rect x="24" y="94" width="176" height="108" rx="12" fill="#ffffff" stroke="#d9d4c7" stroke-width="1.5"/>
+    <text x="42" y="126" font-size="16" font-weight="600" fill="#1f2328">vault/</text>
+    <text x="42" y="156" font-size="12.5" fill="#5c6570">Markdown + YAML</text>
+    <text x="42" y="178" font-size="12.5" fill="#5c6570">Obsidian 可直接打开</text>
+
+    <rect x="236" y="94" width="204" height="108" rx="12" fill="#ffffff" stroke="#d9d4c7" stroke-width="1.5"/>
+    <text x="254" y="126" font-size="16" font-weight="600" fill="#1f2328">混合检索</text>
+    <text x="254" y="156" font-size="12.5" fill="#5c6570">BM25 + 二元词 TF-IDF</text>
+    <text x="254" y="178" font-size="12.5" fill="#5c6570">加权召回</text>
+
+    <rect x="476" y="94" width="252" height="108" rx="12" fill="#e6f2ef" stroke="#0f766e" stroke-width="1.5"/>
+    <text x="494" y="126" font-size="16" font-weight="600" fill="#0b4f4a">Apple Silicon · MLX</text>
+    <text x="494" y="156" font-size="12.5" fill="#0b4f4a">Qwen2.5-1.5B-Instruct-4bit</text>
+    <text x="494" y="178" font-size="12.5" fill="#0b4f4a">LoRA 卡片抽取 / Base 流式问答</text>
+
+    <rect x="764" y="94" width="184" height="108" rx="12" fill="#ffffff" stroke="#d9d4c7" stroke-width="1.5"/>
+    <text x="782" y="126" font-size="16" font-weight="600" fill="#1f2328">三阶段解析</text>
+    <text x="782" y="156" font-size="12.5" fill="#5c6570">严格 JSON 解析</text>
+    <text x="782" y="178" font-size="12.5" fill="#5c6570">解包 → 抽取式兜底</text>
+
+    <rect x="984" y="94" width="192" height="108" rx="12" fill="#ffffff" stroke="#d9d4c7" stroke-width="1.5"/>
+    <text x="1002" y="126" font-size="16" font-weight="600" fill="#1f2328">界面与评估</text>
+    <text x="1002" y="156" font-size="12.5" fill="#5c6570">Arena / 星图 / SSE</text>
+    <text x="1002" y="178" font-size="12.5" fill="#5c6570">evaluator 忠实度分级</text>
+
+    <line x1="200" y1="148" x2="232" y2="148" stroke="#8a9199" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <line x1="440" y1="148" x2="472" y2="148" stroke="#8a9199" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <line x1="728" y1="148" x2="760" y2="148" stroke="#8a9199" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <line x1="948" y1="148" x2="980" y2="148" stroke="#8a9199" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+    <rect x="700" y="246" width="330" height="80" rx="12" fill="#fdf1e3" stroke="#b45309" stroke-width="1.5"/>
+    <text x="718" y="276" font-size="16" font-weight="600" fill="#7c4a12">回退修复需显式确认</text>
+    <text x="718" y="302" font-size="13" fill="#7c4a12">启发式抽取不会静默改写 Markdown 笔记</text>
+    <line x1="856" y1="202" x2="856" y2="242" stroke="#8a9199" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <text x="870" y="230" font-size="12" fill="#5c6570">fallback 路径</text>
+
+    <text x="36" y="372" font-size="13" fill="#5c6570">离线优先：结构化抽取、流式问答与忠实度核验均可本机完成；评测为 12 条未见样本的单机 pilot，结论按此口径解读。</text>
+  </g>
+</svg>

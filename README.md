@@ -1,5 +1,24 @@
 # LocalMind-SLM
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-2f6f4f?style=flat-square)](LICENSE)
+[![CI](https://github.com/teight-spec/LocalMind-SLM/actions/workflows/ci.yml/badge.svg)](https://github.com/teight-spec/LocalMind-SLM/actions/workflows/ci.yml)
+
+**基于 Apple Silicon MLX 的本地阅读笔记整理与检索工具**：笔记是纯 Markdown + YAML Frontmatter，可直接用 Obsidian 打开；结构化卡片抽取与知识库问答均在本机完成，无需外部 API。
+
+![LocalMind-SLM 架构示意](docs/assets/architecture.svg)
+
+*示意图：展示 Markdown vault、混合检索、MLX 推理、三阶段解析与评估的分工，不是界面截图。*
+
+## 30 秒入口
+
+- **跑起来**：按下方「本地运行」建 venv、`pip install -r requirements.txt`，再 `uvicorn backend.app:app --host 127.0.0.1 --port 8765`（需要 Apple Silicon Mac，首次会下载约 900MB 基座权重）
+- **跑测试**：`python -m unittest discover -s tests -v`
+- **看评测口径**：下方「数据集与评测结果」。**注意样本很小**：12 条未见测试集、单机 M4 16GB，只按 pilot 结果解读，不外推为通用能力结论
+- **先读什么**：`backend/retriever.py`（混合检索）、`backend/slm_engine.py`（Base/LoRA 路由）、`backend/evaluator.py`（忠实度核验）
+- **许可证**：[MIT](LICENSE)
+
+---
+
 基于 Apple Silicon MLX 的本地阅读笔记整理与检索工具。笔记以纯文本 Markdown（含 YAML Frontmatter）存放在 `vault/` 目录，可直接用 Obsidian 打开；结构化卡片抽取与知识库问答均在本机完成，无需外部 API。
 
 ## 核心设计
@@ -21,9 +40,11 @@
 | Pydantic Schema 合规率 | 0.0% (0/12) | **100.0%** (12/12) | +100.0 pp |
 | 6 领域分类准确率 | 58.3% (7/12) | **91.7%** (11/12) | +33.4 pp |
 | 必填字段完整率 | 98.8% | **100.0%** | +1.2 pp |
-| 单篇平均耗时 / 吞吐 | 2.80s (90.3 tok/s) | **2.75s** (83.8 tok/s) | -0.05s |
+| 单篇平均耗时 / 吞吐 | 2.80s (90.3 tok/s) | **2.75s (83.8 tok/s)** | -0.05s |
 
 误差观察：未微调的 1.5B 基座在 12 条样本中均包裹了 Markdown 代码块或输出了顶层数组 `[...]`，导致严格解析全部失败；LoRA 微调后格式问题消除，剩余 1 条分类偏差出现在跨学科样本（“叙事谬误”在 `心理学与认知` 与 `历史与哲学` 之间边界模糊）。此外 1.5B 参数量在处理具体历史人名细节时偶有泛化失真，系统已在推理层接入 `evaluator.py` 实时忠实度核验，并通过 `training/dpo_prep.py` 自动沉淀出 13 组 DPO 偏好对用于二阶段对齐。
+
+> 口径提醒：以上是 12 条未见样本、单机单次的 pilot 结果；13 组 DPO 偏好对只够跑通流程，不足以声称已对齐。引用时请保留样本量与硬件条件。
 
 ## 目录结构
 
@@ -71,4 +92,4 @@ python training/dpo_prep.py
 
 ## License
 
-MIT
+[MIT](LICENSE) © 2026 teight-spec
